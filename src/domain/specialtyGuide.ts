@@ -47,6 +47,8 @@ export const GUIDE: readonly GuideRule[] = [
   { words: ['stomach', 'heartburn', 'acid', 'reflux', 'indigestion', 'bloating', 'tummy', 'abdominal pain', 'معده', 'بطني', 'بطنه', 'مغص', 'حموضه', 'حرقان في المعده', 'انتفاخ', 'قولون'], specialty: 'internal-medicine', subspecialty: 'gastroenterology', reason: ['Stomach pain, heartburn and bloating are assessed by a gastroenterologist.', 'ألم المعدة والحموضة والانتفاخ يقيّمها طبيب الجهاز الهضمي.'] },
   { words: ['constipation', 'diarrhoea', 'diarrhea', 'blood in stool', 'black stool', 'امساك', 'اسهال', 'دم في البراز'], specialty: 'internal-medicine', subspecialty: 'gastroenterology', reason: ['Bowel changes are assessed by a gastroenterologist.', 'تغيرات الإخراج يقيّمها طبيب الجهاز الهضمي.'] },
   { words: ['liver', 'jaundice', 'yellow eyes', 'hepatitis', 'fatty liver', 'كبد', 'صفرا', 'عيني صفرا', 'فيروس سي', 'دهون على الكبد'], specialty: 'internal-medicine', subspecialty: 'hepatology', urgency: 'soon', reason: ['Liver problems or yellow eyes need a hepatologist soon.', 'مشاكل الكبد أو اصفرار العين تحتاج طبيب الكبد قريبًا.'] },
+  // Wanting to change weight or eating (unexplained weight loss stays with internal medicine, next rule).
+  { words: ['diet', 'dieting', 'lose weight', 'overweight', 'obesity', 'gain weight', 'nutrition', 'nutritionist', 'dietitian', 'healthy eating', 'رجيم', 'دايت', 'تخسيس', 'عايز اخس', 'عايزه اخس', 'زياده وزن', 'وزني زايد', 'سمنه', 'تغذيه', 'نظام غذائي', 'عايز اتخن', 'عايزه اتخن'], specialty: 'nutrition', reason: ['Losing or gaining weight safely, or eating for a health condition, is planned with a clinical nutrition doctor.', 'إنقاص أو زيادة الوزن بشكل آمن، أو أكل مناسب لحالة صحية، بيتظبط مع دكتور التغذية العلاجية.'] },
   { words: ['tired', 'fatigue', 'weak', 'anaemia', 'anemia', 'pale', 'weight loss', 'تعبان', 'ارهاق', 'انيميا', 'انيميه', 'خسيت', 'نقص وزن'], specialty: 'internal-medicine', reason: ['Ongoing tiredness or weight loss starts with an internal medicine check-up and blood tests.', 'التعب المستمر أو نقص الوزن يبدأ بكشف باطنة وتحاليل دم.'] },
   { words: ['fever', 'temperature', 'flu', 'سخونيه', 'حراره', 'دور برد', 'انفلونزا'], specialty: 'internal-medicine', reason: ['Fever and flu-like illness are seen first by internal medicine (or a paediatrician for children).', 'السخونية وأعراض البرد يكشف عليها طبيب الباطنة أولًا (أو الأطفال للصغار).'] },
   { words: ['cough', 'phlegm', 'chest infection', 'كحه', 'بلغم'], specialty: 'internal-medicine', reason: ['A cough is assessed first by internal medicine; a chest X-ray may be needed if it lasts over 3 weeks.', 'الكحة يكشف عليها طبيب الباطنة أولًا، وقد تحتاج أشعة صدر لو استمرت أكثر من 3 أسابيع.'] },
@@ -114,6 +116,7 @@ export const GUIDE: readonly GuideRule[] = [
 /** For children, adult specialties move to their children's version (common referral practice). */
 const CHILD_VERSION: Record<string, { specialty: string; subspecialty: string }> = {
   'internal-medicine': { specialty: 'pediatrics', subspecialty: '' },
+  nutrition: { specialty: 'nutrition', subspecialty: 'child-nutrition' },
   cardiology: { specialty: 'cardiology', subspecialty: 'pediatric-cardiology' },
   dentistry: { specialty: 'dentistry', subspecialty: 'pediatric-dentistry' },
   ent: { specialty: 'ent', subspecialty: 'pediatric-ent' },

@@ -61,3 +61,14 @@ test('a tooth with swelling goes to a dentist soon', () => {
   assert.equal(top('ضرسي بيوجعني ووشي وارم')!.urgency, 'soon');
   assert.equal(top('my ankle is swollen after a twist')!.specialty, 'orthopedics');
 });
+
+test('wanting to lose or gain weight goes to nutrition; unexplained weight loss stays with internal medicine', () => {
+  assert.equal(top('I want to lose weight, can you suggest a diet')?.specialty, 'nutrition');
+  assert.equal(top('عايزة أخس ومحتاجة رجيم')?.specialty, 'nutrition');
+  assert.equal(top('وزني زايد وعايز نظام غذائي')?.specialty, 'nutrition');
+  assert.equal(top('عايز أتخن')?.specialty, 'nutrition');
+  assert.deepEqual(
+    (({ specialty, subspecialty }) => ({ specialty, subspecialty }))(top('my son is overweight', { ageGroup: 'child' })!),
+    { specialty: 'nutrition', subspecialty: 'child-nutrition' });
+  assert.equal(top('tired all the time with weight loss')?.specialty, 'internal-medicine');
+});

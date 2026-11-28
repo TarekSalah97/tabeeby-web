@@ -74,3 +74,16 @@ test('a doctor can put a clinic in any governorate', async () => {
   assert.equal(res.status, 303, res.body.slice(0, 300));
   assert.equal((await h.db.query(`select 1 from clinics where doctor_id = $1 and district_id = $2`, [d.id, luxor])).rows.length, 1);
 });
+
+test('Nutrition is a specialty patients can search, in both languages, with its subspecialties', async () => {
+  const en = await new Client(h.baseUrl).get('/en/search?city=alexandria');
+  assert.match(en.body, /<option value="nutrition"[^>]*>Nutrition</);
+  const ar = await new Client(h.baseUrl).get('/search?city=alexandria');
+  assert.match(ar.body, /<option value="nutrition"[^>]*>التغذية العلاجية</);
+  const ref = await getReference(h.db);
+  const nutrition = ref.specialties.find((s) => s.slug === 'nutrition');
+  assert.ok(nutrition);
+  assert.ok(nutrition.subspecialties.some((x) => x.slug === 'weight-loss' && x.name_ar === 'السمنة وإنقاص الوزن'));
+  const kw = await h.db.query(`select 1 from condition_keywords k join specialties s on s.id = k.specialty_id where s.slug = 'nutrition' and k.term_ar = 'رجيم'`);
+  assert.equal(kw.rowCount, 1);
+});

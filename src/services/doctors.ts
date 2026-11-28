@@ -87,7 +87,8 @@ export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{
   const nameErr = validateName(input.fullName);
   if (nameErr) errors['fullName'] = nameErr;
   if (!phone) errors['phone'] = 'phone.invalid';
-  if (!EMAIL_RE.test(email)) errors['email'] = 'email.invalid';
+  // Email is optional; if given it must be valid (it is used for password-reset codes and notices).
+  if (email && !EMAIL_RE.test(email)) errors['email'] = 'email.invalid';
   const pwErr = checkPasswordPolicy(input.password, [input.fullName, email.split('@')[0] ?? '']);
   if (pwErr) errors['password'] = pwErr;
   if (input.kind !== 'medical' && input.kind !== 'dental') errors['kind'] = 'join.specialtyInvalid';
@@ -118,7 +119,7 @@ export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{
       const { rows } = await tx.query<{ id: string }>(
         `insert into users (role, full_name, phone_e164, email, password_hash, preferred_locale)
          values ('doctor', $1, $2, $3, $4, $5) returning id`,
-        [input.fullName.trim().replace(/\s+/g, ' '), phone, email, passwordHash, input.locale],
+        [input.fullName.trim().replace(/\s+/g, ' '), phone, email || null, passwordHash, input.locale],
       );
       const id = rows[0]!.id;
       const slug = `${slugBase(input.fullName)}-${crypto.randomBytes(3).toString('hex')}`;

@@ -2062,4 +2062,6 @@ export const ar: Record<keyof typeof en, string> = {
   'visit.printAll': "اطبع الروشتة والطلبات",
   'visit.printTitle': "الروشتة والطلبات",
   'visit.nothingToPrint': "الزيارة دي مفيهاش روشتة ولا طلب تحاليل أو أشعة للطباعة.",
+  'join.emailOptional': "البريد الإلكتروني (اختياري)",
+  'join.emailOptionalHint': "مفيد لو نسيت كلمة السر عشان يوصلك كود على الإيميل. من غيره، دعم طبيبي يقدر يبعتلك رابط لتغييرها.",
 };

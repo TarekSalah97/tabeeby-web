@@ -2059,4 +2059,6 @@ export const en = {
   'visit.printAll': "Print prescription and requests",
   'visit.printTitle': "Prescription and requests",
   'visit.nothingToPrint': "This visit has no prescription or lab/scan request to print.",
+  'join.emailOptional': "Email (optional)",
+  'join.emailOptionalHint': "Useful for resetting your password by email. Without it, Tabeeby support can send you a reset link.",
 } as const;

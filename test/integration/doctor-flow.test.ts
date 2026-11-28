@@ -222,3 +222,36 @@ test('working hours: several days, each with its own times, saved together or no
   assert.equal((await doc.post('/en/dashboard/hours/rules', { clinic: other.clinicId, slot: '30', days: ['2'], start_2: '10:00', end_2: '11:00' })).status, 404);
   assert.equal((await rules()).length, 4);
 });
+
+test('a doctor can sign up without an email; a typed email must still be valid', async () => {
+  const spec = (await h.db.query<{ id: number }>("select id from specialties where slug = 'nutrition'")).rows[0]!;
+  const sub = (await h.db.query<{ id: number }>("select x.id from subspecialties x join specialties s on s.id = x.specialty_id where s.slug = 'nutrition' and x.slug = 'weight-loss'")).rows[0]!;
+  const phone = testPhone();
+  const doc = new Client(h.baseUrl);
+  const page = await doc.get('/en/for-doctors/join');
+  assert.match(page.body, /Email \(optional\)/);
+  assert.doesNotMatch(page.body, /name="email"[^>]*required/);
+
+  const badEmail = await doc.postMultipart('/en/for-doctors/join', joinForm(phone, { email: 'not-an-email', specialty: String(spec.id), subspecialties: [String(sub.id)] }));
+  assert.equal(badEmail.status, 422);
+  assert.match(badEmail.body, /valid email/i);
+
+  const ok = await doc.postMultipart('/en/for-doctors/join', joinForm(phone, { email: '', specialty: String(spec.id), subspecialties: [String(sub.id)] }));
+  assert.equal(ok.status, 303, ok.body.slice(0, 400));
+  const u = (await h.db.query<{ id: string; email: string | null }>('select id, email from users where phone_e164 = $1', [phone])).rows[0]!;
+  assert.equal(u.email, null);
+
+  // A second doctor without email is fine too (no clash on an empty email).
+  const phone2 = testPhone();
+  const doc2 = new Client(h.baseUrl);
+  await doc2.get('/en/for-doctors/join');
+  assert.equal((await doc2.postMultipart('/en/for-doctors/join', joinForm(phone2, { email: '', specialty: String(spec.id), subspecialties: [String(sub.id)] }))).status, 303);
+
+  // The admin review page shows the doctor without a blank "null".
+  const admin = await createAdmin(h.db);
+  const a = new Client(h.baseUrl);
+  await login(a, admin.phone, admin.password);
+  const review = await a.get(`/en/admin/doctors/${u.id}`);
+  assert.equal(review.status, 200);
+  assert.doesNotMatch(review.body, />\s*null\s*</);
+});

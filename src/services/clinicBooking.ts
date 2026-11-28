@@ -1,6 +1,6 @@
 import type { Deps } from '../http/context.js';
 import type { Queryable } from '../db/db.js';
-import { isExclusionViolation } from '../db/db.js';
+import { isExclusionViolation, retryOnDeadlock } from '../db/db.js';
 import type { SessionUser } from '../auth/sessions.js';
 import type { Slot } from '../domain/availability.js';
 import { bookableService } from './clinicServices.js';
@@ -112,7 +112,7 @@ export async function bookByClinic(deps: Deps, doctor: SessionUser, input: Clini
   }
 
   try {
-    return await deps.db.transaction(async (tx) => {
+    return await retryOnDeadlock(() => deps.db.transaction(async (tx) => {
       const approved = await tx.query("select 1 from doctors where user_id = $1 and verification_status = 'approved'", [doctor.id]);
       if (!approved.rows[0]) throw new DomainError('cbook.notApproved');
       const source = input.fromAppointmentId ? await followUpSource(tx, doctor.id, input.fromAppointmentId) : null;
@@ -167,7 +167,7 @@ export async function bookByClinic(deps: Deps, doctor: SessionUser, input: Clini
         ip,
       });
       return { id };
-    });
+    }));
   } catch (e) {
     if (isExclusionViolation(e, 'appointments_no_overlap')) throw new DomainError('booking.slotTaken');
     throw e;

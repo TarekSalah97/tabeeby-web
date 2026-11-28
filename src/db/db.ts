@@ -65,4 +65,22 @@ export const isUniqueViolation = (e: unknown, constraint?: string): boolean =>
 export const isExclusionViolation = (e: unknown, constraint?: string): boolean =>
   e instanceof PgError && e.code === '23P01' && (!constraint || e.constraint === constraint);
 
+/** The database cancelled this transaction to break a deadlock (it was fully rolled back). */
+export const isDeadlock = (e: unknown): boolean => e instanceof PgError && e.code === '40P01';
+
+/**
+ * Runs `fn` again once if the database aborted it to break a deadlock. Two bookings for the same
+ * time written at the same instant can deadlock on the no-overlap rule instead of one simply
+ * failing; on the retry the loser sees the winner and gets the normal "slot taken" answer.
+ * Only for work whose every effect is inside the rolled-back transaction.
+ */
+export async function retryOnDeadlock<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (!isDeadlock(e)) throw e;
+    return fn();
+  }
+}
+
 export { PgError };

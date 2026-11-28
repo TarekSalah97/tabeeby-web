@@ -5,7 +5,7 @@ import { visitForOnlineBooking, type ClinicPrices, type VisitType, type Visit } 
 import { bookableService } from './clinicServices.js';
 import { smsEnabled } from '../config.js';
 import type { Queryable } from '../db/db.js';
-import { isExclusionViolation } from '../db/db.js';
+import { isExclusionViolation, retryOnDeadlock } from '../db/db.js';
 import type { SessionUser } from '../auth/sessions.js';
 import { hitRateLimit, LIMITS } from '../auth/rateLimit.js';
 import { checkTransition, type AppointmentStatus } from '../domain/appointmentStatus.js';
@@ -171,7 +171,7 @@ export async function book(deps: Deps, patient: SessionUser, req: BookingRequest
   const reason = req.reason.trim().slice(0, 200);
 
   try {
-    return await deps.db.transaction(async (tx) => {
+    return await retryOnDeadlock(() => deps.db.transaction(async (tx) => {
       // Serialise this patient's bookings so the active-appointments limit cannot be raced.
       await tx.query('select 1 from users where id = $1 for update', [patient.id]);
       if ((await countedNoShows(tx, deps.cfg, patient.id)) >= deps.cfg.NO_SHOW_LIMIT) throw new DomainError('booking.pausedNoShows');
@@ -196,7 +196,7 @@ export async function book(deps: Deps, patient: SessionUser, req: BookingRequest
       await queueBookedNotices(deps, tx, { phone: patient.phone, locale: patient.locale, name: patient.fullName, email: mail.rows[0]?.email ?? null }, target);
       await audit(tx, { actorId: patient.id, action: 'appointment.book', entityType: 'appointment', entityId: id, metadata: { visit: visit.type }, ip });
       return id;
-    });
+    }));
   } catch (e) {
     // The exclusion constraint is the final word on double booking.
     if (isExclusionViolation(e, 'appointments_no_overlap')) throw new DomainError('booking.slotTaken');

@@ -329,6 +329,7 @@ details[open] > summary { margin-block-end: 12px; }
   .no-print, .site-header, .site-footer, .skip-link { display: none !important; }
   .print-page, body { background: #fff; }
   .sheet { box-shadow: none; margin: 0; max-width: none; min-height: 0; padding: 0; }
+  .sheet + .sheet { break-before: page; }
   @page { size: A4; margin: 14mm; }
 }
 

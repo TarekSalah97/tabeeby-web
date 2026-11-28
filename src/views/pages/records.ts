@@ -473,7 +473,9 @@ export function newVisitPage(
       <section class="panel stack"><h2>${ctx.t('rx.title')}</h2><p class="hint">${ctx.t('rx.lead')}</p>${rxFields(ctx, o.rx, o.errors?.rx)}</section>
       <section class="panel stack"><h2>${ctx.t('lab.title')}</h2><p class="hint">${ctx.t('lab.lead')}</p>${labFields(ctx, o.lab, o.errors?.lab, o.labSets)}</section>
       <div class="row-wrap"><button class="btn btn-primary btn-lg" type="submit">${ctx.t('visit.save')}</button>
+        <button class="btn btn-outline btn-lg" type="submit" name="after" value="print">${ctx.t('visit.saveAndPrint')}</button>
         <a class="btn btn-ghost" href="${href(ctx, `/dashboard/patients/${r.id}`)}">${ctx.t('common.cancel')}</a></div>
+      <p class="hint">${ctx.t('visit.saveAndPrintHint')}</p>
       ${medicineList(o.medicines)}
     </form>`;
   return shell(ctx, doctor, 'patients', content);
@@ -571,6 +573,9 @@ export function visitPage(
           <div><button class="btn btn-primary" type="submit">${ctx.t('common.save')}</button></div></form>
       </details>
     </section>
+    ${v.prescriptions.some((p) => p.status === 'active') || v.labOrders.some((l) => l.status === 'active')
+      ? html`<div><a class="btn btn-primary" href="${href(ctx, `/dashboard/visits/${v.id}/print`)}">${ctx.t('visit.printAll')}</a></div>`
+      : ''}
     <section class="panel stack">
       <h2>${ctx.t('rx.title')}</h2>
       ${v.prescriptions.length ? v.prescriptions.map((p, i) => html`<article class="order-card${p.status === 'voided' ? ' voided' : ''}">
@@ -636,7 +641,7 @@ export function labItemName(ctx: Ctx, it: { test_code: string | null; test_name:
 
 // ---------------------------------------------------------------- printable pages
 
-function printDocument(ctx: Ctx, title: string, back: string, body: SafeHtml, extraActions: SafeHtml = html``): SafeHtml {
+function printDocument(ctx: Ctx, title: string, back: string, body: SafeHtml | SafeHtml[], extraActions: SafeHtml = html``, autoPrint = false): SafeHtml {
   const dir = ctx.locale === 'ar' ? 'rtl' : 'ltr';
   return html`<html lang="${ctx.locale}" dir="${dir}">
 <head>
@@ -648,14 +653,16 @@ function printDocument(ctx: Ctx, title: string, back: string, body: SafeHtml, ex
 <link rel="stylesheet" href="/static/styles.css">
 <script src="/static/app.js" defer></script>
 </head>
-<body class="print-page">
+<body class="print-page"${attrIf(autoPrint, 'data-autoprint')}>
 <div class="print-toolbar no-print">
   <a class="btn btn-ghost" href="${back}">← ${ctx.t('common.back')}</a>
   <a class="btn btn-outline" href="${alternateHref(ctx)}" hreflang="${ctx.locale === 'ar' ? 'en' : 'ar'}">${ctx.t('rx.printOtherLanguage')}</a>
   ${extraActions}
   <button type="button" class="btn btn-primary" data-print hidden>${ctx.t('rx.print')}</button>
 </div>
-<main class="sheet">${body}</main>
+${Array.isArray(body)
+  ? html`<main>${body.map((b) => html`<section class="sheet">${b}</section>`)}</main>`
+  : html`<main class="sheet">${body}</main>`}
 </body>
 </html>`;
 }
@@ -691,8 +698,8 @@ function sheetFooter(ctx: Ctx, id: string): SafeHtml {
   </footer>`;
 }
 
-export function prescriptionPrintPage(ctx: Ctx, ref: ReferenceData, h: PrintHeader, rx: PrescriptionView, back: string): SafeHtml {
-  const body = html`
+function prescriptionSheet(ctx: Ctx, ref: ReferenceData, h: PrintHeader, rx: PrescriptionView): SafeHtml {
+  return html`
     ${sheetHeader(ctx, h, ref, 'rx.sheetTitle')}
     ${rx.status === 'voided' ? html`<p class="voided-stamp">${ctx.t('rx.voidedStamp')} — ${rx.void_reason ?? ''}</p>` : ''}
     <ol class="rx-print-list sheet-list">${rx.items.map(
@@ -701,16 +708,29 @@ export function prescriptionPrintPage(ctx: Ctx, ref: ReferenceData, h: PrintHead
     )}</ol>
     ${rx.notes ? html`<p class="prose" dir="auto">${rx.notes}</p>` : ''}
     ${sheetFooter(ctx, rx.id)}`;
-  return printDocument(ctx, `${ctx.t('rx.sheetTitle')} — ${h.patient_name}`, back, body);
 }
 
-export function labOrderPrintPage(ctx: Ctx, ref: ReferenceData, h: PrintHeader, lab: LabOrderView, back: string, forPatient = false): SafeHtml {
-  const body = html`
+export function prescriptionPrintPage(ctx: Ctx, ref: ReferenceData, h: PrintHeader, rx: PrescriptionView, back: string): SafeHtml {
+  return printDocument(ctx, `${ctx.t('rx.sheetTitle')} — ${h.patient_name}`, back, prescriptionSheet(ctx, ref, h, rx));
+}
+
+function labSheet(ctx: Ctx, ref: ReferenceData, h: PrintHeader, lab: LabOrderView): SafeHtml {
+  return html`
     ${sheetHeader(ctx, h, ref, 'lab.sheetTitle')}
     ${lab.status === 'voided' ? html`<p class="voided-stamp">${ctx.t('rx.voidedStamp')} — ${lab.void_reason ?? ''}</p>` : ''}
     <ul class="lab-print-list sheet-list">${lab.items.map((it) => html`<li dir="auto">${labItemName(ctx, it)}</li>`)}</ul>
     ${lab.notes ? html`<p class="prose" dir="auto">${lab.notes}</p>` : ''}
     ${sheetFooter(ctx, lab.id)}`;
+}
+
+/** Everything still valid from one visit (prescriptions, then lab/scan requests), one sheet each. */
+export function visitPrintPage(ctx: Ctx, ref: ReferenceData, h: PrintHeader, rxs: PrescriptionView[], labs: LabOrderView[], back: string, autoPrint: boolean): SafeHtml {
+  const sheets = [...rxs.map((rx) => prescriptionSheet(ctx, ref, h, rx)), ...labs.map((lab) => labSheet(ctx, ref, h, lab))];
+  return printDocument(ctx, `${ctx.t('visit.printTitle')} — ${h.patient_name}`, back, sheets, html``, autoPrint);
+}
+
+export function labOrderPrintPage(ctx: Ctx, ref: ReferenceData, h: PrintHeader, lab: LabOrderView, back: string, forPatient = false): SafeHtml {
+  const body = labSheet(ctx, ref, h, lab);
   // For the patient: compare labs / scan centres that do these tests (nothing is sent to them).
   const codes = lab.items.map((it) => it.test_code).filter((c): c is string => !!c);
   const isScan = (c: string) => ['imaging', 'dental'].includes(labTest(c)?.group ?? '');

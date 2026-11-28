@@ -19,12 +19,12 @@ import { getOwnDoctor, type OwnDoctor } from '../services/doctors.js';
 import { getReference } from '../services/reference.js';
 import {
   listRecords, getRecord, createRecord, updateRecord, linkRecord, fileForAppointment, auditRecordView, listVisits, getVisit,
-  createVisit, updateVisitNotes, addPrescription, addLabOrder, voidOrder, getPrescriptionForPrint, getLabOrderForPrint,
+  createVisit, updateVisitNotes, addPrescription, addLabOrder, voidOrder, getPrescriptionForPrint, getLabOrderForPrint, getVisitForPrint,
   listDoctorMedicines, type RecordInput, type RxInput, type LabInput, type VisitNotesInput,
 } from '../services/records.js';
 import {
   patientsListPage, newRecordPage, editRecordPage, recordPage, recordValuesFrom, newVisitPage, visitPage,
-  prescriptionPrintPage, labOrderPrintPage, type RxFormValues, type LabFormValues,
+  prescriptionPrintPage, labOrderPrintPage, visitPrintPage, type RxFormValues, type LabFormValues,
 } from '../views/pages/records.js';
 import { requireDoctor, type DoctorArea } from './dashboard.js';
 import { formValue, noticeFrom, errorFrom, uuidParam } from './helpers.js';
@@ -293,7 +293,18 @@ export function recordsRoutes(r: Router): void {
       : null;
     const setError = await saveSetIfAsked(ctx, d.user.id, lab);
     const problem = photoError ?? setError;
+    // "Save and print": straight to the printable prescription / requests (if there is anything to print).
+    if (!problem && formValue(ctx, 'after') === 'print') return redirect(ctx, href(ctx, `/dashboard/visits/${result.id}/print`, { auto: '1' }));
     redirect(ctx, href(ctx, `/dashboard/visits/${result.id}`, problem ? { error: problem } : { ok: lab.saveAs?.trim() ? 'visitSavedSet' : 'visitSaved' }));
+  });
+
+  r.get('/dashboard/visits/:id/print', async (ctx) => {
+    const d = await recordsDoctor(ctx);
+    if (!d) return;
+    const id = uuidParam(ctx, 'id');
+    const { header, rxs, labs } = await getVisitForPrint(ctx.deps.db, d.user.id, id);
+    if (!rxs.length && !labs.length) return redirect(ctx, href(ctx, `/dashboard/visits/${id}`, { error: 'visit.nothingToPrint' }));
+    sendHtml(ctx, 200, visitPrintPage(ctx, await getReference(ctx.deps.db), header, rxs, labs, href(ctx, `/dashboard/visits/${id}`), ctx.query.get('auto') === '1'));
   });
 
   r.post('/dashboard/visits/:id/photos', async (ctx) => {

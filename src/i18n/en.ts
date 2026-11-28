@@ -2054,4 +2054,9 @@ export const en = {
   'visit.err.empty': "Nothing to save yet: write something in any box, or add a medicine or a test.",
   'med.noFrequency': "Your doctor didn't set how often, so no reminder is set. Ask your doctor or pharmacist.",
   'sched.justFinished': "Just finished · book a follow-up?",
+  'visit.saveAndPrint': "Save and print",
+  'visit.saveAndPrintHint': "“Save and print” saves the visit, then opens the prescription and lab/scan requests ready to print or hand to the patient.",
+  'visit.printAll': "Print prescription and requests",
+  'visit.printTitle': "Prescription and requests",
+  'visit.nothingToPrint': "This visit has no prescription or lab/scan request to print.",
 } as const;

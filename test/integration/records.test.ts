@@ -379,3 +379,45 @@ test('double-clicks: "Save patient file" and "Save visit" sent several times at 
   assert.equal(later.status, 422);
   assert.match(later.body, /already has a visit/);
 });
+
+test('"Save and print" saves the visit and opens the prescription and lab request ready to print', async () => {
+  const doc = await signedInDoctor();
+  const patient = await createPatient(h.db);
+  const apptId = await appointment(doc, patient.id, 1);
+  await doc.c.get(`/en/dashboard/appointments/${apptId}/file`);
+  await doc.c.post('/en/dashboard/patients', { fullName: 'Walk In Paper', consent: 'yes', appointment: apptId });
+  const recordId = (await h.db.query<{ id: string }>('select id from patient_records where patient_user_id = $1', [patient.id])).rows[0]!.id;
+
+  await doc.c.get(`/en/dashboard/patients/${recordId}/visits/new`);
+  const form = await doc.c.get(`/en/dashboard/patients/${recordId}/visits/new`);
+  assert.match(form.body, /name="after" value="print"[^>]*>Save and print</);
+  const saved = await doc.c.post(`/en/dashboard/patients/${recordId}/visits`, {
+    complaint: 'Cough', after: 'print', lab_code: ['cbc'],
+    ...rxLines([{ medicine: 'Augmentin 1 g', form: 'tablet', dose: '1 tablet', frequency: 'twice_daily', duration: '7 days' }]),
+  });
+  assert.equal(saved.status, 303, saved.body.slice(0, 300));
+  const m = /\/en\/dashboard\/visits\/([0-9a-f-]{36})\/print\?auto=1$/.exec(saved.location ?? '');
+  assert.ok(m, saved.location ?? '');
+  const visitId = m[1]!;
+  const sheet = await doc.c.get(saved.location!);
+  assert.equal(sheet.status, 200);
+  assert.match(sheet.body, /data-autoprint/);
+  assert.equal((sheet.body.match(/<section class="sheet">/g) ?? []).length, 2, 'prescription and lab request on separate pages');
+  assert.match(sheet.body, /Augmentin 1 g/);
+  assert.match(sheet.body, /Walk In Paper/);
+  assert.match(sheet.body, /Complete blood count|CBC/i);
+  assert.doesNotMatch(sheet.body, /Cough/, 'the doctor’s notes are never printed');
+  // Opened again (not right after saving): no automatic print dialog. The visit page links to it.
+  assert.doesNotMatch((await doc.c.get(`/en/dashboard/visits/${visitId}/print`)).body, /data-autoprint/);
+  assert.match((await doc.c.get(`/en/dashboard/visits/${visitId}`)).body, new RegExp(`/en/dashboard/visits/${visitId}/print"[^>]*>Print prescription and requests`));
+  // Another doctor can't print it.
+  const other = await signedInDoctor();
+  assert.equal((await other.c.get(`/en/dashboard/visits/${visitId}/print`)).status, 404);
+
+  // "Save and print" with nothing to print: saved, and the visit page says so.
+  const plain = await doc.c.post(`/en/dashboard/patients/${recordId}/visits`, { complaint: 'Follow-up', after: 'print', ...rxLines([{}]) });
+  const printUrl = plain.location!;
+  const back = await doc.c.get(printUrl);
+  assert.equal(back.status, 303);
+  assert.match(back.location ?? '', /error=visit\.nothingToPrint/);
+});

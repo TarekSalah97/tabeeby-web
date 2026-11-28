@@ -49,6 +49,11 @@
     print.hidden = false;
     print.addEventListener('click', function () { window.print(); });
   }
+  // "Save and print": open the print dialog once, then drop ?auto=1 so a reload doesn't print again.
+  if (document.body.hasAttribute('data-autoprint')) {
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ }
+    setTimeout(function () { window.print(); }, 300);
+  }
 
   // Working hours: copy the first ticked day's times to every other ticked day.
   var copy = document.querySelector('[data-copy-hours]');

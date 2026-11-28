@@ -784,6 +784,19 @@ export async function getLabOrderForPrint(db: Queryable, viewer: Viewer, id: str
   return { header: rows[0]!, lab };
 }
 
+/** The doctor's still-valid prescriptions and lab/scan requests of one visit, for printing together. */
+export async function getVisitForPrint(
+  db: Queryable, doctorId: string, encounterId: string,
+): Promise<{ header: PrintHeader; rxs: PrescriptionView[]; labs: LabOrderView[] }> {
+  const { rows } = await db.query<PrintHeader>(`${PRINT_HEADER} where e.id = $1 and e.doctor_id = $2`, [encounterId, doctorId]);
+  if (!rows[0]) throw notFound();
+  const [rxs, labs] = await Promise.all([
+    prescriptionsFor(db, `p.encounter_id = $1 and p.doctor_id = $2 and p.status = 'active'`, [encounterId, doctorId]),
+    labOrdersFor(db, `l.encounter_id = $1 and l.doctor_id = $2 and l.status = 'active'`, [encounterId, doctorId]),
+  ]);
+  return { header: rows[0], rxs, labs };
+}
+
 /** The doctor's own medicines, most used first, for the type-ahead list. */
 export async function listDoctorMedicines(db: Queryable, doctorId: string): Promise<{ name: string; form: string }[]> {
   const { rows } = await db.query<{ name: string; form: string }>(

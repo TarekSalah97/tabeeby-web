@@ -2057,4 +2057,9 @@ export const ar: Record<keyof typeof en, string> = {
   'visit.err.empty': "لسه مفيش حاجة تتحفظ: اكتب في أي خانة، أو ضيف دوا أو تحليل.",
   'med.noFrequency': "الدكتور ماحددش عدد المرات، فمفيش تذكير. اسأل دكتورك أو الصيدلي.",
   'sched.justFinished': "خلص الكشف · تحجز متابعة؟",
+  'visit.saveAndPrint': "احفظ واطبع",
+  'visit.saveAndPrintHint': "«احفظ واطبع» بيحفظ الزيارة وبعدها يفتح الروشتة وطلبات التحاليل والأشعة جاهزة للطباعة وتتسلّم للمريض.",
+  'visit.printAll': "اطبع الروشتة والطلبات",
+  'visit.printTitle': "الروشتة والطلبات",
+  'visit.nothingToPrint': "الزيارة دي مفيهاش روشتة ولا طلب تحاليل أو أشعة للطباعة.",
 };

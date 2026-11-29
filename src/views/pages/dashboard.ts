@@ -483,7 +483,7 @@ export function profileEditPage(
         <form method="post" action="${href(ctx, '/dashboard/photo')}" enctype="multipart/form-data" class="row-wrap">
           ${csrfField(ctx)}
           <label class="sr-only" for="photo">${ctx.t('photo.title')}</label>
-          <input id="photo" name="photo" type="file" accept="image/jpeg,image/png" required>
+          <input id="photo" name="photo" type="file" accept="image/jpeg,image/png" data-shrink required>
           <button type="submit" class="btn btn-primary btn-sm">${ctx.t(doctor.photo_version ? 'photo.change' : 'photo.upload')}</button>
         </form>
         ${doctor.photo_version

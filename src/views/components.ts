@@ -195,7 +195,7 @@ export function documentFields(ctx: Ctx, specs: readonly { kind: DocKind; requir
           <span class="stack-sm"><strong>${label}</strong>
             <span class="hint">${d.required ? html`<span class="req-tag">${ctx.t('docs.required.tag')}</span>` : ctx.t('docs.optional')} · ${ctx.t('docs.takePhoto')}</span>
             <span class="file-name small" data-file-name></span></span>
-          <input id="${id}" name="${name}" type="file" accept="image/*,application/pdf"${attrIf(d.required && !onlyFor[d.kind], 'required')}>
+          <input id="${id}" name="${name}" type="file" accept="image/*,application/pdf" data-shrink${attrIf(d.required && !onlyFor[d.kind], 'required')}>
         </label>
         ${fieldError(ctx, errors, name)}
       </div>`;

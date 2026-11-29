@@ -443,7 +443,7 @@ export function centreRequestPage(ctx: Ctx, f: OwnFacility, r: CentreRequest, no
             : html`<p class="muted">${ctx.t('hr.centre.noFiles')}</p>`}
           <form method="post" action="${href(ctx, `/facility/requests/${r.id}/results`)}" enctype="multipart/form-data" class="stack-sm">${csrfField(ctx)}
             <div class="field"><label for="result-file">${ctx.t('hr.centre.addFile')}</label>
-              <input id="result-file" type="file" name="file" accept="application/pdf,image/jpeg,image/png" required>
+              <input id="result-file" type="file" name="file" accept="application/pdf,image/jpeg,image/png" data-shrink required>
               <p class="hint">${ctx.t('hr.centre.fileHint')}</p></div>
             <div><button class="btn btn-outline" type="submit">${ctx.t('hr.centre.upload')}</button></div>
           </form>

@@ -15,15 +15,18 @@ export async function hitRateLimit(db: Queryable, key: string, limit: number, wi
   return (rows[0]?.hits ?? 0) <= limit;
 }
 
+// Per-address limits are generous on purpose: Egyptian mobile networks put many customers behind
+// one shared address, and a meeting room on one Wi-Fi can sign up dozens of doctors at once.
+// Password guessing is stopped by the per-phone limit.
 export const LIMITS = {
-  loginPerIp: { limit: 30, window: 15 * 60 },
+  loginPerIp: { limit: 120, window: 15 * 60 },
   loginPerPhone: { limit: 8, window: 15 * 60 },
-  signupPerIp: { limit: 10, window: 60 * 60 },
+  signupPerIp: { limit: 60, window: 60 * 60 },
   otpSendPerUser: { limit: 3, window: 10 * 60 },
   otpSendPerUserDaily: { limit: 10, window: 24 * 60 * 60 },
   bookingPerUser: { limit: 10, window: 60 * 60 },
   reviewPerUser: { limit: 20, window: 60 * 60 },
   waitlistPerUser: { limit: 20, window: 60 * 60 },
-  guestStartPerIp: { limit: 10, window: 60 * 60 },
+  guestStartPerIp: { limit: 30, window: 60 * 60 },
   emailCodePerAddress: { limit: 5, window: 60 * 60 },
 } as const;

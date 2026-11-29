@@ -439,9 +439,9 @@ function photoPickers(ctx: Ctx, prefix: string): SafeHtml {
     <span class="label">${ctx.t('vphoto.title')} <span class="muted">(${ctx.t('common.optional')})</span></span>
     <div class="row-wrap">
       <label class="btn btn-outline btn-sm" for="${prefix}-camera">📷 ${ctx.t('vphoto.take')}</label>
-      <input id="${prefix}-camera" class="sr-only" type="file" name="photos" accept="image/*" capture="environment">
+      <input id="${prefix}-camera" class="sr-only" type="file" name="photos" accept="image/*" capture="environment" data-shrink>
       <label class="btn btn-outline btn-sm" for="${prefix}-pick">🖼 ${ctx.t('vphoto.choose')}</label>
-      <input id="${prefix}-pick" class="sr-only" type="file" name="photos" accept="image/jpeg,image/png" multiple>
+      <input id="${prefix}-pick" class="sr-only" type="file" name="photos" accept="image/jpeg,image/png" multiple data-shrink>
     </div>
     <p class="hint" data-photo-count>${ctx.t('vphoto.hint', { n: PHOTOS_PER_UPLOAD })}</p>
   </div>`;

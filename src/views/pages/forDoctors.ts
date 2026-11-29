@@ -1,4 +1,4 @@
-import { html, type SafeHtml } from '../html.js';
+import { html, attrIf, type SafeHtml } from '../html.js';
 import type { Ctx } from '../../http/context.js';
 import { displayYears } from '../../domain/experience.js';
 import { href } from '../../http/context.js';
@@ -31,6 +31,21 @@ export function forDoctorsPage(ctx: Ctx): SafeHtml {
   return layout(ctx, { title: ctx.t('fd.title'), description: ctx.t('fd.description'), body, variant: 'doctors' });
 }
 
+/** The two ways to use Tabeeby, as large option cards (sign-up and the plan page). */
+export function planChoices(ctx: Ctx, current: string, errors?: FieldErrors): SafeHtml {
+  const card = (plan: 'profile' | 'clinic') => html`<label class="hr-choice plan-choice">
+      <input type="radio" name="plan" value="${plan}"${attrIf(current === plan, 'checked')} required aria-describedby="plan-${plan}-body">
+      <span class="stack-sm"><strong>${ctx.t(plan === 'profile' ? 'plan.profile.title' : 'plan.clinic.title')}</strong>
+        <span class="small muted" id="plan-${plan}-body">${ctx.t(plan === 'profile' ? 'plan.profile.body' : 'plan.clinic.body')}</span></span>
+    </label>`;
+  return html`<fieldset class="stack-sm" id="plan"${attrIf(!!errors?.['plan'], 'aria-invalid="true"')}>
+      <legend>${ctx.t('plan.legend')}</legend>
+      ${fieldError(ctx, errors, 'plan')}
+      ${card('profile')}${card('clinic')}
+      <p class="hint">${ctx.t('plan.hint')}</p>
+    </fieldset>`;
+}
+
 export function joinPage(ctx: Ctx, ref: ReferenceData, o: { values?: Record<string, string | string[]>; positions?: PositionInput[]; errors?: FieldErrors }): SafeHtml {
   const v = o.values ?? {};
   const str = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
@@ -50,6 +65,7 @@ export function joinPage(ctx: Ctx, ref: ReferenceData, o: { values?: Record<stri
     <form class="panel stack-lg" method="post" action="${href(ctx, '/for-doctors/join')}" enctype="multipart/form-data" novalidate>
       ${csrfField(ctx)}
       ${errorSummary(ctx, o.errors, { reenter: ['password', 'file'] })}
+      ${planChoices(ctx, str('plan'), o.errors)}
       <fieldset class="form-grid">
         <legend>${ctx.t('join.account')}</legend>
         ${input(ctx, { name: 'fullName', label: ctx.t('auth.fullName'), value: str('fullName'), hint: ctx.t('join.fullNameHint'), autocomplete: 'name', maxlength: 120, errors: o.errors, required: true })}

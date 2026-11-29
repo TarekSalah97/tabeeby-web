@@ -26,6 +26,8 @@ export function teamPage(
 ): SafeHtml {
   const tz = ctx.deps.cfg.TIME_ZONE;
   const v = o.values ?? {};
+  // Profile only: secretaries work the schedule (live queue) only, so there is no access choice.
+  const profileOnly = doctor.plan === 'profile';
   const invite = o.invite
     ? html`<section class="panel stack invite-box" aria-live="polite">
         <h2 class="h3">${ctx.t('team.inviteTitle', { name: o.invite.name })}</h2>
@@ -37,7 +39,7 @@ export function teamPage(
       </section>`
     : '';
   const content = html`
-    <div class="stack-sm"><h1>${ctx.t('team.title')}</h1><p class="muted">${ctx.t('team.lead')}</p></div>
+    <div class="stack-sm"><h1>${ctx.t(profileOnly ? 'plan.secretaryTab' : 'team.title')}</h1><p class="muted">${ctx.t(profileOnly ? 'plan.secretaryLead' : 'team.lead')}</p></div>
     ${invite}
     <section class="panel stack">
       ${members.length
@@ -48,11 +50,11 @@ export function teamPage(
                 <span class="muted small"><span dir="ltr">${formatEgyptMobile(m.phone_e164)}</span>${
                   m.invited ? html` · <span class="chip">${ctx.t('team.invited')}</span>` : m.last_seen ? html` · ${ctx.t('team.lastSeen')}: ${formatDateTime(m.last_seen, ctx.locale, tz)}` : ''}${
                   m.linked ? html` · <span class="chip" title="${ctx.t('team.linkedHint')}">${ctx.t('team.linked')}</span>` : ''}</span>
-                <form method="post" action="${href(ctx, `/dashboard/team/${m.user_id}/access`)}" class="row-wrap">${csrfField(ctx)}
+                ${profileOnly ? '' : html`<form method="post" action="${href(ctx, `/dashboard/team/${m.user_id}/access`)}" class="row-wrap">${csrfField(ctx)}
                   <label class="sr-only" for="acc-${m.user_id}">${ctx.t('team.access')}</label>
                   <select id="acc-${m.user_id}" name="access">${(['schedule', 'files'] as const).map((a) => html`<option value="${a}"${attrIf(m.access === a, 'selected')}>${ctx.t(`team.access.${a}`)}</option>`)}</select>
                   <button class="btn btn-outline btn-sm" type="submit">${ctx.t('team.changeAccess')}</button>
-                </form>
+                </form>`}
               </div>
               <div class="stack-sm account-actions">
                 ${m.invited
@@ -73,10 +75,12 @@ export function teamPage(
             ${input(ctx, { name: 'fullName', label: ctx.t('team.name'), value: v['fullName'], maxlength: 120, autocomplete: 'off', errors: o.errors, required: true })}
             ${input(ctx, { name: 'phone', label: ctx.t('team.phone'), type: 'tel', value: v['phone'], prefix: '+20', inputmode: 'tel', autocomplete: 'off', errors: o.errors, required: true })}
           </div>
-          <fieldset class="stack-sm pay-choice"><legend class="label">${ctx.t('team.access')}</legend>
+          ${profileOnly
+            ? html`<input type="hidden" name="access" value="schedule">`
+            : html`<fieldset class="stack-sm pay-choice"><legend class="label">${ctx.t('team.access')}</legend>
             ${accessChoice(ctx, 'access', v['access'] ?? 'schedule', 'new')}
             ${o.errors?.['access'] ? html`<p class="field-error" role="alert">${ctx.t(o.errors['access'])}</p>` : ''}
-          </fieldset>
+          </fieldset>`}
           <p class="hint">${ctx.t('team.existingHint')}</p>
           <p class="hint">${icon.lock} ${ctx.t('team.doctorOnly')}</p>
           <div><button class="btn btn-primary btn-lg" type="submit">${ctx.t('team.create')}</button></div>

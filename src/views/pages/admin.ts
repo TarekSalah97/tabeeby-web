@@ -67,6 +67,7 @@ export function adminDoctorPage(ctx: Ctx, ref: ReferenceData, d: ReviewDetail, e
       <ol class="timeline">${d.positions.map((p) => html`<li><span class="muted" dir="ltr">${yearsLabel(ctx, p)}</span><span><strong>${p.title}</strong> <span class="muted">${p.workplace}</span></span></li>`)}</ol></section>` : ''}
     <section class="panel stack">
       <h2>${ctx.t('admin.recordsTitle')}</h2>
+      <p><strong>${ctx.t('plan.tab')}:</strong> ${ctx.t(d.plan === 'profile' ? 'plan.profile.title' : 'plan.clinic.title')}</p>
       <p class="muted">${ctx.t(d.records_enabled ? 'admin.recordsOn' : 'admin.recordsOff')}</p>
       <p class="hint">${ctx.t('admin.recordsHint')}</p>
       <form method="post" action="${href(ctx, `/admin/doctors/${d.user_id}/records`)}">${csrfField(ctx)}

@@ -34,6 +34,8 @@ export interface PositionInput {
 }
 
 export interface DoctorSignup {
+  /** 'profile' (profile only) or 'clinic' (profile + clinic management). */
+  plan: string;
   fullName: string;
   email: string;
   phone: string;
@@ -87,6 +89,7 @@ export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{
   const nameErr = validateName(input.fullName);
   if (nameErr) errors['fullName'] = nameErr;
   if (!phone) errors['phone'] = 'phone.invalid';
+  if (input.plan !== 'profile' && input.plan !== 'clinic') errors['plan'] = 'plan.err';
   // Email is optional; if given it must be valid (it is used for password-reset codes and notices).
   if (email && !EMAIL_RE.test(email)) errors['email'] = 'email.invalid';
   const pwErr = checkPasswordPolicy(input.password, [input.fullName, email.split('@')[0] ?? '']);
@@ -124,9 +127,10 @@ export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{
       const id = rows[0]!.id;
       const slug = `${slugBase(input.fullName)}-${crypto.randomBytes(3).toString('hex')}`;
       await tx.query(
-        `insert into doctors (user_id, slug, kind, specialty_id, graduation_year, trial_ends_at)
-         values ($1, $2, $3, $4, $5, now() + interval '3 months')`,
-        [id, slug, input.kind, input.specialtyId, input.graduationYear],
+        // The clinic plan comes with patient files switched on.
+        `insert into doctors (user_id, slug, kind, specialty_id, graduation_year, trial_ends_at, plan, records_enabled)
+         values ($1, $2, $3, $4, $5, now() + interval '3 months', $6, $6 = 'clinic')`,
+        [id, slug, input.kind, input.specialtyId, input.graduationYear, input.plan],
       );
       if (input.subspecialtyIds.length) {
         await tx.query(
@@ -174,6 +178,8 @@ export interface OwnDoctor {
   languages: string[];
   verification_status: 'pending' | 'approved' | 'rejected' | 'suspended';
   records_enabled: boolean;
+  /** 'profile' (profile pages only, a secretary runs the queue) or 'clinic' (full system). */
+  plan: 'profile' | 'clinic';
   verification_note: string | null;
   /** The doctor chose to use the Income section and payment buttons. */
   show_income: boolean;
@@ -206,10 +212,27 @@ export async function setShowIncome(deps: Deps, doctorId: string, show: boolean,
   });
 }
 
+/**
+ * Switch between profile only and the clinic management system. Nothing is deleted: patient files
+ * and messages stay and come back when the doctor switches to the clinic system again.
+ */
+export async function setDoctorPlan(deps: Deps, doctorId: string, plan: string, ip: string): Promise<MessageKey | null> {
+  if (plan !== 'profile' && plan !== 'clinic') return 'plan.err';
+  await deps.db.transaction(async (tx) => {
+    // The clinic system comes with patient files on (an admin may still switch files off).
+    await tx.query(
+      `update doctors set plan = $2, records_enabled = records_enabled or $2 = 'clinic', updated_at = now() where user_id = $1`,
+      [doctorId, plan],
+    );
+    await audit(tx, { actorId: doctorId, action: 'doctor.plan', entityType: 'doctor', entityId: doctorId, metadata: { plan }, ip });
+  });
+  return null;
+}
+
 export async function getOwnDoctor(db: Queryable, userId: string): Promise<OwnDoctor> {
   const { rows } = await db.query<OwnDoctor>(
     `select d.user_id, d.slug, d.kind, u.full_name, d.title_en, d.title_ar, d.bio, d.specialty_id, d.graduation_year,
-            d.gender, d.languages, d.verification_status, d.verification_note, d.records_enabled, d.show_income, d.instapay_address,
+            d.gender, d.languages, d.verification_status, d.verification_note, d.records_enabled, d.plan, d.show_income, d.instapay_address,
             d.facebook_url, d.instagram_url, d.tiktok_url,
             case when d.photo_key is not null then floor(extract(epoch from d.photo_updated_at) * 1000)::float8 end as photo_version
        from doctors d join users u on u.id = d.user_id where d.user_id = $1`,

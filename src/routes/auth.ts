@@ -276,8 +276,10 @@ export function authRoutes(r: Router): void {
       specialty: field(f, 'specialty'),
       graduationYear: field(f, 'graduationYear'),
       subspecialties: fieldAll(f, 'subspecialties'),
+      plan: field(f, 'plan'),
     };
     const result = await registerDoctor(ctx.deps, {
+      plan: values.plan,
       fullName: values.fullName,
       email: values.email,
       phone: values.phone,

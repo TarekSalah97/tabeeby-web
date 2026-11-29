@@ -55,7 +55,10 @@ test('the booking calendar: big month grid of links, closed days greyed, month n
   const page = await c.get('/en/dashboard/book');
   assert.match(page.body, /class="cal"/);
   assert.doesNotMatch(page.body, /type="date"/, 'no small native date box');
-  assert.match(page.body, new RegExp(`href="/en/dashboard/book\\?clinic=${d.clinicId}&amp;date=${addDays(today, 1)}#cbook-times"`));
+  // Tomorrow is a link (on next month's page when today is the last day of the month).
+  const tomorrow = addDays(today, 1);
+  const tomorrowPage = tomorrow.slice(0, 7) === today.slice(0, 7) ? page : await c.get(`/en/dashboard/book?month=${tomorrow.slice(0, 7)}`);
+  assert.match(tomorrowPage.body, new RegExp(`href="/en/dashboard/book\\?clinic=${d.clinicId}&amp;date=${tomorrow}#cbook-times"`));
   assert.match(page.body, /aria-current="date"/);
   assert.match(page.body, /is-closed/, 'the test clinic is closed on some weekdays');
   // Next month is reachable; a month far outside the bookable range falls back to the chosen day.

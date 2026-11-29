@@ -71,7 +71,9 @@ export async function resolveSlot(deps: Deps, db: Queryable, clinicId: string, s
     phone_e164: string | null; doctor_id: string; full_name: string; slug: string; instapay_address: string | null;
   }>(
     `select c.id as clinic_id, c.name, c.address, c.fee_egp, c.follow_up_fee_egp, c.follow_up_days, c.phone_e164,
-            d.user_id as doctor_id, u.full_name, d.slug, d.instapay_address
+            d.user_id as doctor_id, u.full_name, d.slug,
+            -- Profile-only doctors have no payments screen to confirm InstaPay transfers.
+            case when d.plan = 'clinic' then d.instapay_address end as instapay_address
        from clinics c join doctors d on d.user_id = c.doctor_id join users u on u.id = d.user_id
       where c.id = $1 and c.is_active and d.verification_status = 'approved' and u.status = 'active'`,
     [clinicId],
@@ -240,7 +242,7 @@ export async function listPatientAppointments(db: Queryable, patientId: string):
               c.phone_e164 as clinic_phone, array_remove(array[c.phone_e164] || c.extra_phones, null) as clinic_phones, dist.name_en as district_en, dist.name_ar as district_ar,
               u.full_name as doctor_name, d.slug as doctor_slug, r.rating as my_rating,
               pay.amount_egp as paid_amount, pay.method as paid_method, a.cancelled_by,
-              a.pay_choice, a.pay_ref, d.instapay_address
+              a.pay_choice, a.pay_ref, case when d.plan = 'clinic' then d.instapay_address end as instapay_address
          from appointments a join clinics c on c.id = a.clinic_id join districts dist on dist.id = c.district_id
          join doctors d on d.user_id = a.doctor_id join users u on u.id = a.doctor_id
          left join reviews r on r.appointment_id = a.id

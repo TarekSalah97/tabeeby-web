@@ -27,7 +27,8 @@ const hoursOf = (r: { messaging_enabled: boolean; messaging_days: number[]; mess
   end: r.messaging_end,
 });
 
-const HOURS_COLUMNS = `d.messaging_enabled, d.messaging_days, to_char(d.messaging_start, 'HH24:MI') as messaging_start, to_char(d.messaging_end, 'HH24:MI') as messaging_end`;
+// Profile-only doctors have no Messages screen, so patients can't message them.
+const HOURS_COLUMNS = `(d.messaging_enabled and d.plan = 'clinic') as messaging_enabled, d.messaging_days, to_char(d.messaging_start, 'HH24:MI') as messaging_start, to_char(d.messaging_end, 'HH24:MI') as messaging_end`;
 
 export async function getMessagingSettings(db: Queryable, doctorId: string): Promise<DoctorMessaging> {
   const { rows } = await db.query<{ messaging_enabled: boolean; messaging_days: number[]; messaging_start: string; messaging_end: string }>(

@@ -13,12 +13,12 @@ import { destroySession, setSessionClinic, type SessionUser, type Role } from '.
 import { getReference } from '../services/reference.js';
 import {
   getOwnDoctor, listOwnClinics, saveClinic, listOwnRules, addRules, deleteRule, listOwnBlocks, addBlock, deleteBlock,
-  listPositions, addPosition, deletePosition, updateProfile, getOwnSelections, toRanges, type ClinicInput, type DayHours, type RuleProblem, setShowIncome, setInstapayAddress, setDoctorPhoto, removeDoctorPhoto,
+  listPositions, addPosition, deletePosition, updateProfile, getOwnSelections, toRanges, type ClinicInput, type DayHours, type RuleProblem, setShowIncome, setInstapayAddress, setDoctorPhoto, removeDoctorPhoto, setDoctorPlan,
 } from '../services/doctors.js';
 import { doctorDay, upcomingWeekCount } from '../services/dashboard.js';
 import { changeStatus } from '../services/booking.js';
 import { ratingsFor } from '../services/reviews.js';
-import { todayPage, clinicsPage, hoursPage, profileEditPage, clinicBookPage, type HoursFormValues, type ClinicBookView } from '../views/pages/dashboard.js';
+import { todayPage, clinicsPage, hoursPage, profileEditPage, clinicBookPage, planPage, type HoursFormValues, type ClinicBookView } from '../views/pages/dashboard.js';
 import { bookByClinic, clampClinicDate, clinicSlots, followUpSource, noShowCounts, ownActiveClinics, CLINIC_BOOKING_DAYS, type ClinicBookingInput } from '../services/clinicBooking.js';
 import { doctorInsights, isPeriod } from '../services/insights.js';
 import { insightsPage } from '../views/pages/insights.js';
@@ -64,7 +64,19 @@ export function requireDoctor(ctx: Ctx, area: DoctorArea = 'doctor'): SessionUse
     redirect(ctx, href(ctx, '/verify-phone', { next: '/dashboard' }));
     return null;
   }
+  // A profile-only doctor uses only the profile pages (details, clinics, hours, secretary).
+  if (user.doctorPlan === 'profile' && !profilePlanAllows(ctx.path)) {
+    if (ctx.method !== 'GET') throw forbidden('profile plan: clinic management is off');
+    redirect(ctx, href(ctx, '/dashboard/profile'));
+    return null;
+  }
   return user;
+}
+
+/** Dashboard pages a profile-only doctor keeps: editing the profile, clinics, hours and the secretary. */
+const PROFILE_PLAN_PATHS = ['/dashboard/profile', '/dashboard/clinics', '/dashboard/services/', '/dashboard/hours', '/dashboard/day-off', '/dashboard/photo', '/dashboard/team', '/dashboard/plan'];
+export function profilePlanAllows(path: string): boolean {
+  return PROFILE_PLAN_PATHS.some((p) => path === p || path.startsWith(p.endsWith('/') ? p : `${p}/`));
 }
 
 const ok = (ctx: Ctx): { kind: 'success'; key: MessageKey } | { kind: 'error'; key: MessageKey } | undefined => {
@@ -238,7 +250,9 @@ export function dashboardRoutes(r: Router): void {
   r.post('/dashboard/team', async (ctx) => {
     const user = requireDoctor(ctx);
     if (!user) return;
-    const values = { fullName: formValue(ctx, 'fullName'), phone: formValue(ctx, 'phone'), access: formValue(ctx, 'access') };
+    // A profile-only doctor's secretary works the schedule only.
+    const access = user.doctorPlan === 'profile' ? 'schedule' : formValue(ctx, 'access');
+    const values = { fullName: formValue(ctx, 'fullName'), phone: formValue(ctx, 'phone'), access };
     const result = await addTeamMember(ctx.deps, user.id, values, ctx.ip);
     if ('errors' in result) return renderTeam(ctx, user, { values, errors: result.errors }, 422);
     // The link is shown once, on this page (never put in an address or stored readable).
@@ -248,6 +262,7 @@ export function dashboardRoutes(r: Router): void {
   r.post('/dashboard/team/:id/access', async (ctx) => {
     const user = requireDoctor(ctx);
     if (!user) return;
+    if (user.doctorPlan === 'profile') throw forbidden('profile plan: secretaries have schedule access only');
     const err = await setTeamAccess(ctx.deps, user.id, uuidParam(ctx, 'id'), formValue(ctx, 'access'), ctx.ip);
     redirect(ctx, href(ctx, '/dashboard/team', err ? { error: err } : { ok: 'teamUpdated' }));
   });
@@ -555,6 +570,22 @@ export function dashboardRoutes(r: Router): void {
     if (!user) return;
     await deleteBlock(ctx.deps.db, user.id, uuidParam(ctx, 'id'));
     redirect(ctx, href(ctx, '/dashboard/hours', { ok: 'saved' }));
+  });
+
+  // ---- Plan: profile only, or profile + clinic management
+  r.get('/dashboard/plan', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (user) sendHtml(ctx, 200, planPage(ctx, await getOwnDoctor(ctx.deps.db, user.id), ok(ctx)));
+  });
+
+  r.post('/dashboard/plan', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    const plan = formValue(ctx, 'plan');
+    const err = await setDoctorPlan(ctx.deps, user.id, plan, ctx.ip);
+    if (err) return redirect(ctx, href(ctx, '/dashboard/plan', { error: err }));
+    // Profile only lands on the profile; the clinic system on the day's schedule.
+    redirect(ctx, href(ctx, plan === 'profile' ? '/dashboard/plan' : '/dashboard', { ok: plan === 'profile' ? 'planProfile' : 'planClinic' }));
   });
 
   r.get('/dashboard/profile', async (ctx) => {

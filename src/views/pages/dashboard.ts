@@ -24,13 +24,31 @@ import { markPaidForm, paidChip } from './payments.js';
 import type { PaymentMethod } from '../../services/payments.js';
 import type { ClinicForBooking, FollowUpSource } from '../../services/clinicBooking.js';
 import type { Slot } from '../../domain/availability.js';
+import { planChoices } from './forDoctors.js';
 
-export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book';
+export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan';
+
+/** Profile → Plan: choose profile only or the clinic management system. */
+export function planPage(ctx: Ctx, doctor: OwnDoctor, notice?: { kind: 'success' | 'error'; key: MessageKey }): SafeHtml {
+  const content = html`
+    <div class="stack-sm"><h1>${ctx.t('plan.tab')}</h1><p class="muted">${ctx.t('plan.pageLead')}</p></div>
+    <form class="panel stack" method="post" action="${href(ctx, '/dashboard/plan')}">
+      ${csrfField(ctx)}
+      ${planChoices(ctx, doctor.plan)}
+      ${doctor.plan === 'clinic' ? html`<p class="hint">${ctx.t('plan.keepNote')}</p>` : ''}
+      <div><button class="btn btn-primary" type="submit">${ctx.t('plan.save')}</button></div>
+    </form>`;
+  return shell(ctx, doctor, 'plan', content, notice);
+}
 
 export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: SafeHtml, notice?: { kind: 'success' | 'error'; key: MessageKey }): SafeHtml {
   // Menu: Schedule, Patients, Messages, Income (if the doctor uses it), Profile (which holds clinics and hours).
   const staff = ctx.user?.role === 'assistant' ? ctx.user.staff : undefined;
-  const items: { key: Section; path: string; label: MessageKey }[] = staff
+  // Profile only: the doctor edits the profile (with clinics, hours, secretary and plan); nothing else.
+  const profileOnly = !staff && doctor.plan === 'profile';
+  const items: { key: Section; path: string; label: MessageKey }[] = profileOnly
+    ? [{ key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' }]
+    : staff
     ? [
         // A secretary sees only what they may use.
         { key: 'today', path: '/dashboard', label: 'dash.nav.today' },
@@ -47,11 +65,13 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
         { key: 'team', path: '/dashboard/team', label: 'team.title' },
         { key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' },
       ];
-  const inProfile = section === 'profile' || section === 'clinics' || section === 'hours';
+  const inProfile = section === 'profile' || section === 'clinics' || section === 'hours' || section === 'plan' || (profileOnly && section === 'team');
   const profileTabs: { key: Section; path: string; label: MessageKey }[] = [
     { key: 'profile', path: '/dashboard/profile', label: 'dash.tab.details' },
     { key: 'clinics', path: '/dashboard/clinics', label: 'dash.nav.clinics' },
     { key: 'hours', path: '/dashboard/hours', label: 'dash.nav.hours' },
+    ...(profileOnly ? [{ key: 'team' as const, path: '/dashboard/team', label: 'plan.secretaryTab' as const }] : []),
+    ...(staff ? [] : [{ key: 'plan' as const, path: '/dashboard/plan', label: 'plan.tab' as const }]),
   ];
   const status = doctor.verification_status;
   const banner =

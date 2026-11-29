@@ -14,6 +14,7 @@ after(async () => {
 function joinForm(phone: string, extra: Record<string, string | string[]> = {}, card: Blob | null = new Blob([Buffer.from('%PDF-1.4 syndicate card')], { type: 'application/pdf' })) {
   const f = new FormData();
   const fields: Record<string, string | string[]> = {
+    plan: 'clinic',
     fullName: 'Dr. Hana Ortho',
     email: `hana.${phone.slice(-6)}@example.com`,
     phone: '0' + phone.slice(3),

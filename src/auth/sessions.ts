@@ -19,7 +19,11 @@ export interface SessionUser {
   baseRole?: Role;
   /** Clinics this account has joined as a team member. */
   clinics?: { doctorId: string; doctorName: string }[];
+  /** For a doctor's own account: 'profile' (profile pages only) or 'clinic' (full system). */
+  doctorPlan?: DoctorPlan;
 }
+
+export type DoctorPlan = 'profile' | 'clinic';
 
 export interface Session {
   id: string;
@@ -81,18 +85,23 @@ export async function loadSession(db: Queryable, token: string): Promise<Session
     doctor_phone: string | null;
     doctor_locale: 'ar' | 'en' | null;
     clinics: string;
+    doctor_plan: DoctorPlan | null;
   }>(
     // The clinic this session works in: the one chosen for the session, or for a secretary-only
     // account its (first) clinic. A patient account works as itself unless it chose a clinic.
     `select s.id as session_id, s.last_seen_at, u.id, u.role, u.full_name, u.phone_e164, u.phone_verified_at, u.preferred_locale,
             m.doctor_id as staff_doctor_id, m.access as staff_access, m.doctor_name, m.doctor_phone, m.doctor_locale,
+            (select d.plan from doctors d where d.user_id = u.id) as doctor_plan,
             (select coalesce(json_agg(json_build_object('doctorId', a2.doctor_id, 'doctorName', d2.full_name) order by a2.created_at), '[]')::text
                from doctor_assistants a2 join users d2 on d2.id = a2.doctor_id and d2.status = 'active'
               where a2.user_id = u.id and a2.joined_at is not null) as clinics
        from sessions s join users u on u.id = s.user_id
        left join lateral (
-         select da.doctor_id, da.access, du.full_name as doctor_name, du.phone_e164 as doctor_phone, du.preferred_locale as doctor_locale
+         -- A profile-only doctor's secretary works the schedule only (no patient files).
+         select da.doctor_id, case when dd.plan = 'profile' then 'schedule' else da.access end as access,
+                du.full_name as doctor_name, du.phone_e164 as doctor_phone, du.preferred_locale as doctor_locale
            from doctor_assistants da join users du on du.id = da.doctor_id and du.status = 'active'
+           join doctors dd on dd.user_id = da.doctor_id
           where da.user_id = u.id and da.joined_at is not null
             and (da.doctor_id = s.staff_doctor_id or (s.staff_doctor_id is null and u.role = 'assistant'))
           order by da.created_at limit 1) m on true
@@ -123,6 +132,7 @@ export async function loadSession(db: Queryable, token: string): Promise<Session
       phone: r.phone_e164,
       phoneVerified: r.phone_verified_at !== null,
       locale: r.preferred_locale,
+      ...(role === 'doctor' && r.doctor_plan ? { doctorPlan: r.doctor_plan } : {}),
       ...(role === 'assistant' && r.staff_doctor_id
         ? { staff: { doctorId: r.staff_doctor_id, doctorName: r.doctor_name!, doctorPhone: r.doctor_phone!, doctorLocale: r.doctor_locale!, access: r.staff_access! } }
         : {}),

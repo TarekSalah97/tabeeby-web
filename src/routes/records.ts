@@ -24,12 +24,13 @@ import {
 } from '../services/records.js';
 import {
   patientsListPage, newRecordPage, editRecordPage, recordPage, recordValuesFrom, newVisitPage, visitPage,
-  prescriptionPrintPage, labOrderPrintPage, visitPrintPage, type RxFormValues, type LabFormValues,
+  prescriptionPrintPage, labOrderPrintPage, visitPrintPage, quickListPage, quickAddPage, type RxFormValues, type LabFormValues,
 } from '../views/pages/records.js';
 import { requireDoctor, type DoctorArea } from './dashboard.js';
 import { formValue, noticeFrom, errorFrom, uuidParam } from './helpers.js';
 import { patientGatePage } from '../views/pages/auth.js';
 import type { MessageKey } from '../i18n/index.js';
+import { quickRecordAvailable, listQuickVisits, getQuickVisit, addQuickRecord } from '../services/quickRecord.js';
 
 /** A signed-in doctor whose clinical records are switched on. Everyone else gets "not found". */
 async function recordsDoctor(ctx: Ctx, area: DoctorArea = 'doctor'): Promise<{ user: SessionUser; doctor: OwnDoctor } | null> {
@@ -313,6 +314,49 @@ export function recordsRoutes(r: Router): void {
     const id = uuidParam(ctx, 'id');
     const err = await addVisitPhotos(ctx.deps, d.user.id, id, ctx.files, ctx.ip);
     redirect(ctx, href(ctx, `/dashboard/visits/${id}`, err ? { error: err } : { ok: 'photosAdded' }) + '#photos');
+  });
+
+  const ok = (ctx: Ctx): { kind: 'success' | 'error'; key: MessageKey } | undefined => {
+    const n = noticeFrom(ctx);
+    if (n) return { kind: 'success', key: n };
+    const e = errorFrom(ctx);
+    return e ? { kind: 'error', key: e } : undefined;
+  };
+
+  // ---- Quick additions for doctors without the full clinic system ("Tabeeby visits")
+  async function quickDoctor(ctx: Ctx): Promise<{ user: SessionUser; doctor: OwnDoctor } | null> {
+    const user = requireDoctor(ctx, 'schedule');
+    if (!user) return null;
+    if (!(await quickRecordAvailable(ctx.deps.db, user.id))) throw notFound();
+    return { user, doctor: await getOwnDoctor(ctx.deps.db, user.id) };
+  }
+
+  r.get('/dashboard/quick', async (ctx) => {
+    const q = await quickDoctor(ctx);
+    if (!q) return;
+    sendHtml(ctx, 200, quickListPage(ctx, q.doctor, await listQuickVisits(ctx.deps.db, q.user.id), ok(ctx)));
+  });
+
+  r.get('/dashboard/quick/:id', async (ctx) => {
+    const q = await quickDoctor(ctx);
+    if (!q) return;
+    const visit = await getQuickVisit(ctx.deps.db, q.user.id, uuidParam(ctx, 'id'));
+    sendHtml(ctx, 200, quickAddPage(ctx, q.doctor, visit, { medicines: await listDoctorMedicines(ctx.deps.db, q.user.id), notice: ok(ctx) }));
+  });
+
+  r.post('/dashboard/quick/:id', async (ctx) => {
+    const q = await quickDoctor(ctx);
+    if (!q) return;
+    const id = uuidParam(ctx, 'id');
+    const rx = rxForm(ctx);
+    const lab = await labForm(ctx, q.user.id);
+    const result = await addQuickRecord(ctx.deps, q.user.id, q.user.actingAssistantId ?? q.user.id, id, { rx, lab, files: ctx.files }, ctx.ip);
+    if ('encounterId' in result) return redirect(ctx, href(ctx, `/dashboard/quick/${id}`, { ok: 'quickSaved' }));
+    const visit = await getQuickVisit(ctx.deps.db, q.user.id, id);
+    sendHtml(ctx, 422, quickAddPage(ctx, q.doctor, visit, {
+      rx, lab, medicines: await listDoctorMedicines(ctx.deps.db, q.user.id),
+      ...('problem' in result ? { problem: result.problem } : { error: result.error }),
+    }));
   });
 
   r.get('/dashboard/visit-photos/:id', async (ctx) => {

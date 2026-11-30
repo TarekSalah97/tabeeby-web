@@ -54,6 +54,7 @@ const NOTICES: Record<string, MessageKey> = {
   teamUpdated: 'team.updated',
   planProfile: 'plan.savedProfile',
   planClinic: 'plan.savedClinic',
+  quickSaved: 'quick.saved',
   teamRemoved: 'team.removed',
   accountRemoved: 'adm.removed',
   rxSent: 'rxsend.done.sent',

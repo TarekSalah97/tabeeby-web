@@ -14,6 +14,8 @@ import {
 } from '../services/orderResults.js';
 import { createLinkCode } from '../services/accountLink.js';
 import { healthRecordPage, sendOrderPage, centreRequestsPage, centreRequestPage, isHealthTab, sendToPharmacyPage, pharmacyInboxPage, pharmacyRequestPage } from '../views/pages/healthRecord.js';
+import { readSharedPhotoForPatient } from '../services/quickRecord.js';
+import { applyDocumentHeaders } from '../http/security.js';
 import {
   patientPrescription, pharmacyChoices, sendToPharmacy, cancelPharmacyRequest, listPharmacyInbox, getPharmacyRequest, replyToRequest, completeRequest,
 } from '../services/pharmacyRequests.js';
@@ -101,6 +103,17 @@ export function healthRecordRoutes(r: Router): void {
   });
 
   // ---- patient: one place for prescriptions, lab tests and imaging
+  // A photo of a paper prescription/request a doctor added to this patient's record.
+  r.get('/health-record/photos/:id', async (ctx) => {
+    const user = requireUser(ctx, 'patient');
+    const photo = await readSharedPhotoForPatient(ctx.deps, user.id, uuidParam(ctx, 'id'));
+    applyDocumentHeaders(ctx.res);
+    ctx.res.statusCode = 200;
+    ctx.res.setHeader('Content-Type', photo.mime);
+    ctx.res.setHeader('Content-Disposition', 'inline');
+    ctx.res.end(photo.data);
+  });
+
   r.get('/health-record', async (ctx) => {
     if (ctx.user?.role !== 'patient') return sendHtml(ctx, 200, patientGatePage(ctx, 'prescriptions', ctx.path));
     const tab = ctx.query.get('tab') ?? '';

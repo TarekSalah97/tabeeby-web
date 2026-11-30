@@ -23,6 +23,7 @@ import {
 import { todayIn } from '../../domain/time.js';
 import { formatEgyptMobile, maskEgyptMobile } from '../../domain/phone.js';
 import { shell } from './dashboard.js';
+import { QUICK_WINDOW_DAYS, type QuickVisit, type QuickVisitDetail } from '../../services/quickRecord.js';
 
 type Notice = { kind: 'success' | 'error'; key: MessageKey };
 
@@ -434,7 +435,7 @@ function notesFields(ctx: Ctx, v: Partial<NotesValues>, errors: FieldErrors | un
  * Two ways to add photos to a visit: open the camera, or pick existing images. Both feed the same
  * "photos" field (the page script copies camera shots into it).
  */
-function photoPickers(ctx: Ctx, prefix: string): SafeHtml {
+function photoPickers(ctx: Ctx, prefix: string, hintKey: MessageKey = 'vphoto.hint'): SafeHtml {
   return html`<div class="photo-pickers stack-sm">
     <span class="label">${ctx.t('vphoto.title')} <span class="muted">(${ctx.t('common.optional')})</span></span>
     <div class="row-wrap">
@@ -443,7 +444,7 @@ function photoPickers(ctx: Ctx, prefix: string): SafeHtml {
       <label class="btn btn-outline btn-sm" for="${prefix}-pick">🖼 ${ctx.t('vphoto.choose')}</label>
       <input id="${prefix}-pick" class="sr-only" type="file" name="photos" accept="image/jpeg,image/png" multiple data-shrink>
     </div>
-    <p class="hint" data-photo-count>${ctx.t('vphoto.hint', { n: PHOTOS_PER_UPLOAD })}</p>
+    <p class="hint" data-photo-count>${ctx.t(hintKey, { n: PHOTOS_PER_UPLOAD })}</p>
   </div>`;
 }
 
@@ -742,4 +743,65 @@ export function labOrderPrintPage(ctx: Ctx, ref: ReferenceData, h: PrintHeader, 
           ${scanCodes.length ? html`<a class="btn btn-outline" href="${href(ctx, '/scan-centres', { tests: scanCodes.join(',') })}">${ctx.t('lab.findScan')}</a>` : ''}`
       : html``;
   return printDocument(ctx, `${ctx.t('lab.sheetTitle')} — ${h.patient_name}`, back, body, find);
+}
+
+// ---------------------------------------------------------------- quick additions (no full clinic system)
+
+/** "Tabeeby visits": recent visits by patients who booked through Tabeeby, to add to their record. */
+export function quickListPage(ctx: Ctx, doctor: OwnDoctor, visits: QuickVisit[], notice?: { kind: 'success' | 'error'; key: MessageKey }): SafeHtml {
+  const tz = ctx.deps.cfg.TIME_ZONE;
+  const content = html`
+    <div class="stack-sm"><h1>${ctx.t('quick.title')}</h1><p class="muted">${ctx.t('quick.lead', { days: formatNumber(QUICK_WINDOW_DAYS, ctx.locale) })}</p></div>
+    ${visits.length
+      ? html`<ul class="stack-sm quick-list">${visits.map((v) => {
+          const added = v.rx_count + v.lab_count + v.photo_count;
+          return html`<li class="panel row-between quick-item">
+            <span class="stack-sm"><strong dir="auto">${v.patient_name}</strong>
+              <span class="small muted">${formatDateTime(v.starts_at, ctx.locale, tz)}</span>
+              ${added ? html`<span class="small">${ctx.t('quick.added', { rx: formatNumber(v.rx_count, ctx.locale), lab: formatNumber(v.lab_count, ctx.locale), photos: formatNumber(v.photo_count, ctx.locale) })}</span>` : ''}</span>
+            <a class="btn ${added ? 'btn-outline' : 'btn-primary'}" href="${href(ctx, `/dashboard/quick/${v.appointment_id}`)}">${ctx.t(added ? 'quick.addMore' : 'quick.add')}</a>
+          </li>`;
+        })}</ul>`
+      : html`<div class="panel"><p class="muted">${ctx.t('quick.empty')}</p></div>`}`;
+  return shell(ctx, doctor, 'quick', content, notice);
+}
+
+/** Add a typed prescription, lab/scan requests and/or photos of the paper to one Tabeeby patient's record. */
+export function quickAddPage(
+  ctx: Ctx,
+  doctor: OwnDoctor,
+  q: QuickVisitDetail,
+  o: { rx?: RxFormValues; lab?: LabFormValues; problem?: OrderProblem; error?: MessageKey; medicines: { name: string; form: string }[]; notice?: { kind: 'success' | 'error'; key: MessageKey } },
+): SafeHtml {
+  const tz = ctx.deps.cfg.TIME_ZONE;
+  const v = q.visit;
+  const activeRx = v ? v.prescriptions.filter((p) => p.status === 'active') : [];
+  const activeLab = v ? v.labOrders.filter((l) => l.status === 'active') : [];
+  const already = activeRx.length || activeLab.length || q.photos.length;
+  const content = html`
+    <a href="${href(ctx, '/dashboard/quick')}">← ${ctx.t('quick.title')}</a>
+    <div class="stack-sm"><h1 dir="auto">${q.patient_name}</h1>
+      <p class="muted">${formatDateTime(q.starts_at, ctx.locale, tz)}</p>
+      <p class="hint">${ctx.t('quick.pageLead')}</p></div>
+    ${o.error ? alert('error', ctx.t(o.error)) : ''}
+    ${already
+      ? html`<section class="panel stack-sm" aria-labelledby="quick-saved"><h2 id="quick-saved">${ctx.t('quick.inRecord')}</h2>
+          ${activeRx.map((p) => html`<div><strong>${ctx.t('rx.title')}</strong>
+            <ol class="rx-print-list">${p.items.map((l) => html`<li><strong><bdi>${l.medicine}</bdi></strong>${rxFormLabel(ctx, l.form)}<div>${rxLineText(ctx, l)}</div></li>`)}</ol></div>`)}
+          ${activeLab.map((l) => html`<div><strong>${ctx.t('lab.title')}</strong>
+            <ul class="lab-print-list">${l.items.map((it) => html`<li dir="auto">${labItemName(ctx, it)}</li>`)}</ul></div>`)}
+          ${q.photos.length ? html`<p>${ctx.t('quick.photosSaved', { n: formatNumber(q.photos.length, ctx.locale) })}</p>` : ''}
+        </section>`
+      : ''}
+    <form method="post" action="${href(ctx, `/dashboard/quick/${q.appointment_id}`)}" class="stack-lg" enctype="multipart/form-data" novalidate>
+      ${csrfField(ctx)}
+      <section class="panel stack"><h2>${ctx.t('quick.photosTitle')}</h2><p class="hint">${ctx.t('quick.photosLead')}</p>
+        ${photoPickers(ctx, 'quick', 'quick.photosHint')}</section>
+      <section class="panel stack"><h2>${ctx.t('rx.title')}</h2><p class="hint">${ctx.t('quick.rxLead')}</p>${rxFields(ctx, o.rx, o.problem?.key.startsWith('rx.') ? o.problem : undefined, 1)}</section>
+      <section class="panel stack"><h2>${ctx.t('lab.title')}</h2>${labFields(ctx, o.lab, o.problem && !o.problem.key.startsWith('rx.') ? o.problem : undefined)}</section>
+      <div class="row-wrap"><button class="btn btn-primary btn-lg" type="submit">${ctx.t('quick.save')}</button>
+        <a class="btn btn-ghost" href="${href(ctx, '/dashboard/quick')}">${ctx.t('common.cancel')}</a></div>
+      ${medicineList(o.medicines)}
+    </form>`;
+  return shell(ctx, doctor, 'quick', content, o.notice);
 }

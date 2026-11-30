@@ -279,14 +279,25 @@ export function healthRecordPage(
   linkCode?: { code: string; expiresAt: Date },
 ): SafeHtml {
   const tz = ctx.deps.cfg.TIME_ZONE;
-  const counts: Record<HealthTab, number> = { prescriptions: rec.prescriptions.length, lab: rec.lab.length, imaging: rec.imaging.length };
+  const counts: Record<HealthTab, number> = { prescriptions: rec.prescriptions.length + rec.paperPhotos.length, lab: rec.lab.length, imaging: rec.imaging.length };
   const label: Record<HealthTab, MessageKey> = { prescriptions: 'hr.tab.prescriptions', lab: 'hr.tab.lab', imaging: 'hr.tab.imaging' };
   const lead: Record<HealthTab, MessageKey> = { prescriptions: 'hr.lead.prescriptions', lab: 'hr.lead.lab', imaging: 'hr.lead.imaging' };
   const tabs = html`<nav class="hr-tabs" aria-label="${ctx.t('hr.title')}">${HEALTH_TABS.map(
     (t) => html`<a href="${href(ctx, '/health-record', { tab: t })}"${attrIf(t === tab, 'aria-current="page"')}>${ctx.t(label[t])} <span class="hr-count">${formatNumber(counts[t], ctx.locale)}</span></a>`,
   )}</nav>`;
 
-  const prescriptions = rec.prescriptions.length
+  // Photos of paper prescriptions/requests a doctor added after the visit (view only).
+  const paperPhotos = rec.paperPhotos.length
+    ? html`<section class="stack-sm" aria-labelledby="hr-photos"><h3 id="hr-photos">${ctx.t('hr.paperPhotos')}</h3>
+        <p class="small muted">${ctx.t('hr.paperPhotosLead')}</p>
+        <div class="photo-grid">${rec.paperPhotos.map((f) => {
+          const alt = ctx.t('hr.paperPhotoAlt', { doctor: f.doctor_name, date: formatFullDate(f.created_at, ctx.locale, tz) });
+          return html`<figure class="visit-photo"><a href="${href(ctx, `/health-record/photos/${f.id}`)}" target="_blank" rel="noopener">
+              <img src="${href(ctx, `/health-record/photos/${f.id}`)}" alt="${alt}" loading="lazy"></a>
+            <figcaption class="small muted">${alt}</figcaption></figure>`;
+        })}</div></section>`
+    : '';
+  const typedPrescriptions = rec.prescriptions.length
     ? html`<a class="alert alert-info row-between med-link" href="${href(ctx, '/medicines')}"><span>${icon.bell}${ctx.t('med.banner')}</span><span aria-hidden="true">›</span></a>
       <ul class="appt-list">${rec.prescriptions.map(
         (p) => html`<li class="hr-card">
@@ -298,7 +309,8 @@ export function healthRecordPage(
           ${pharmacyBlock(ctx, p)}
         </li>`,
       )}</ul>`
-    : html`<div class="empty"><p>${ctx.t('hr.none.prescriptions')}</p></div>`;
+    : rec.paperPhotos.length ? '' : html`<div class="empty"><p>${ctx.t('hr.none.prescriptions')}</p></div>`;
+  const prescriptions = html`${paperPhotos}${typedPrescriptions}`;
   const parts = (list: OrderPart[], empty: MessageKey) =>
     list.length ? html`<ul class="appt-list">${list.map((p) => partCard(ctx, p))}</ul>` : html`<div class="empty"><p>${ctx.t(empty)}</p></div>`;
 

@@ -26,7 +26,10 @@ import type { ClinicForBooking, FollowUpSource } from '../../services/clinicBook
 import type { Slot } from '../../domain/availability.js';
 import { planChoices } from './forDoctors.js';
 
-export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan';
+export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan' | 'quick';
+
+/** Doctors without the full clinic system can still add prescriptions, requests and photos to Tabeeby patients' records. */
+export const quickAvailable = (doctor: Pick<OwnDoctor, 'plan' | 'records_enabled'>): boolean => doctor.plan === 'profile' || !doctor.records_enabled;
 
 /** Profile → Plan: choose profile only or the clinic management system. */
 export function planPage(ctx: Ctx, doctor: OwnDoctor, notice?: { kind: 'success' | 'error'; key: MessageKey }): SafeHtml {
@@ -46,17 +49,21 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
   const staff = ctx.user?.role === 'assistant' ? ctx.user.staff : undefined;
   // Profile only: the doctor edits the profile (with clinics, hours, secretary and plan); nothing else.
   const profileOnly = !staff && doctor.plan === 'profile';
+  const quick = quickAvailable(doctor);
+  const quickItem = { key: 'quick' as const, path: '/dashboard/quick', label: 'quick.nav' as const };
   const items: { key: Section; path: string; label: MessageKey }[] = profileOnly
-    ? [{ key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' }]
+    ? [quickItem, { key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' }]
     : staff
     ? [
         // A secretary sees only what they may use.
         { key: 'today', path: '/dashboard', label: 'dash.nav.today' },
         { key: 'book', path: '/dashboard/book', label: 'cbook.title' },
+        ...(quick ? [quickItem] : []),
         ...(doctor.records_enabled && staff.access === 'files' ? [{ key: 'patients' as const, path: '/dashboard/patients', label: 'dash.nav.patients' as const }] : []),
       ]
     : [
         { key: 'today', path: '/dashboard', label: 'dash.nav.today' },
+        ...(quick ? [quickItem] : []),
         ...(doctor.records_enabled ? [{ key: 'patients' as const, path: '/dashboard/patients', label: 'dash.nav.patients' as const }] : []),
         ...(doctor.records_enabled ? [{ key: 'results' as const, path: '/dashboard/results', label: 'res.title' as const }] : []),
         { key: 'insights', path: '/dashboard/insights', label: 'ins.title' },
@@ -271,7 +278,9 @@ export function todayPage(
                       ? markPaidForm(ctx, a.id, a.fee_egp, { date: o.date }, { big: a.status === 'completed' })
                       : ''}
                   ${canBook && (a.status === 'completed' || a.status === 'in_consultation') ? html`<a class="btn btn-outline btn-sm" href="${href(ctx, '/dashboard/book', { from: a.id, date: addDays(todayIn(tz, ctx.deps.now()), 7) })}">${ctx.t('cbook.bookFollowUp')}</a>` : ''}
-                  ${doctor.records_enabled && a.status !== 'cancelled' && (!secretary || secretary.access === 'files') ? html`<a class="btn btn-outline btn-sm" href="${href(ctx, `/dashboard/appointments/${a.id}/file`)}">${ctx.t('records.openFile')}</a>` : ''}
+                  ${doctor.records_enabled && doctor.plan === 'clinic' && a.status !== 'cancelled' && (!secretary || secretary.access === 'files') ? html`<a class="btn btn-outline btn-sm" href="${href(ctx, `/dashboard/appointments/${a.id}/file`)}">${ctx.t('records.openFile')}</a>` : ''}
+                  ${quickAvailable(doctor) && a.patient_id && (a.status === 'arrived' || a.status === 'in_consultation' || a.status === 'completed')
+                    ? html`<a class="btn btn-outline btn-sm" href="${href(ctx, `/dashboard/quick/${a.id}`)}">${ctx.t('quick.rowButton')}</a>` : ''}
                 </div></td>
               </tr>`;
             })}</tbody></table></div>

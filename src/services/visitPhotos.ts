@@ -20,7 +20,10 @@ export interface VisitPhoto {
  * Adds photos to one of the doctor's own visits. Only JPG/PNG (checked by content). All or none:
  * a bad file stops the whole upload so the doctor sees which problem to fix.
  */
-export async function addVisitPhotos(deps: Deps, doctorId: string, encounterId: string, files: UploadedFile[], ip: string): Promise<MessageKey | null> {
+export async function addVisitPhotos(
+  deps: Deps, doctorId: string, encounterId: string, files: UploadedFile[], ip: string,
+  opts: { sharedWithPatient?: boolean } = {},
+): Promise<MessageKey | null> {
   const photos = files.filter((f) => f.field === 'photos' && f.data.length > 0);
   if (!photos.length) return 'vphoto.pickFirst';
   if (photos.length > PHOTOS_PER_UPLOAD) return 'vphoto.tooMany';
@@ -44,8 +47,8 @@ export async function addVisitPhotos(deps: Deps, doctorId: string, encounterId: 
       }
       for (const [i, p] of typed.entries()) {
         await tx.query(
-          `insert into encounter_photos (encounter_id, doctor_id, storage_key, mime_type, size_bytes, sha256) values ($1, $2, $3, $4, $5, $6)`,
-          [encounterId, doctorId, keys[i], p.mime, p.file.data.length, crypto.createHash('sha256').update(p.file.data).digest('hex')],
+          `insert into encounter_photos (encounter_id, doctor_id, storage_key, mime_type, size_bytes, sha256, shared_with_patient) values ($1, $2, $3, $4, $5, $6, $7)`,
+          [encounterId, doctorId, keys[i], p.mime, p.file.data.length, crypto.createHash('sha256').update(p.file.data).digest('hex'), opts.sharedWithPatient === true],
         );
       }
       await audit(tx, { actorId: doctorId, action: 'visit.photos_add', entityType: 'encounter', entityId: encounterId, metadata: { count: typed.length }, ip });

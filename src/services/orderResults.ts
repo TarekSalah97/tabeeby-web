@@ -92,6 +92,8 @@ export interface HealthRecord {
   prescriptions: PrescriptionSummary[];
   lab: OrderPart[];
   imaging: OrderPart[];
+  /** Photos of paper prescriptions/requests a doctor added to this patient's record. */
+  paperPhotos: { id: string; created_at: Date; doctor_name: string }[];
 }
 
 // ---------------------------------------------------------------- shared loaders
@@ -246,8 +248,23 @@ export async function patientHealthRecord(db: Queryable, patientId: string): Pro
     );
     for (const r of rows) meds.set(r.prescription_id, [...(meds.get(r.prescription_id) ?? []), r.medicine]);
   }
-  const [parts, pharmacy] = await Promise.all([partsOf(db, orders.rows), latestPharmacyRequests(db, patientId, rx.rows.map((r) => r.id))]);
-  return { prescriptions: rx.rows.map((r) => ({ ...r, medicines: meds.get(r.id) ?? [], pharmacy: pharmacy.get(r.id) ?? null })), ...parts };
+  const [parts, pharmacy, photos] = await Promise.all([
+    partsOf(db, orders.rows),
+    latestPharmacyRequests(db, patientId, rx.rows.map((r) => r.id)),
+    db.query<{ id: string; created_at: Date; doctor_name: string }>(
+      `select f.id, f.created_at, u.full_name as doctor_name
+         from encounter_photos f join encounters e on e.id = f.encounter_id join patient_records r on r.id = e.record_id
+         join users u on u.id = f.doctor_id
+        where r.patient_user_id = $1 and f.shared_with_patient and f.removed_at is null
+        order by f.created_at desc limit 100`,
+      [patientId],
+    ),
+  ]);
+  return {
+    prescriptions: rx.rows.map((r) => ({ ...r, medicines: meds.get(r.id) ?? [], pharmacy: pharmacy.get(r.id) ?? null })),
+    ...parts,
+    paperPhotos: photos.rows,
+  };
 }
 
 /** One part of one of the patient's own orders. */

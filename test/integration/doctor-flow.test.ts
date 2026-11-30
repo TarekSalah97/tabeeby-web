@@ -256,3 +256,17 @@ test('a doctor can sign up without an email; a typed email must still be valid',
   assert.equal(review.status, 200);
   assert.doesNotMatch(review.body, />\s*null\s*</);
 });
+
+test('a doctor can sign up and save the profile without choosing any subspecialty', async () => {
+  const spec = (await h.db.query<{ id: number }>("select id from specialties where slug = 'nutrition'")).rows[0]!;
+  const phone = testPhone();
+  const doc = new Client(h.baseUrl);
+  const page = await doc.get('/en/for-doctors/join');
+  assert.match(page.body, /Subspecialties \(optional\)/);
+  assert.doesNotMatch(page.body, /name="subspecialties"[^>]*required/);
+  const ok = await doc.postMultipart('/en/for-doctors/join', joinForm(phone, { specialty: String(spec.id), subspecialties: [] }));
+  assert.equal(ok.status, 303, ok.body.slice(0, 400));
+  const u = (await h.db.query<{ id: string }>('select id from users where phone_e164 = $1', [phone])).rows[0]!;
+  assert.equal((await h.db.query('select 1 from doctor_subspecialties where doctor_id = $1', [u.id])).rowCount, 0);
+  assert.match((await new Client(h.baseUrl).get('/for-doctors/join')).body, /التخصصات الدقيقة \(اختياري\)/);
+});

@@ -50,7 +50,7 @@ export function adminDoctorPage(ctx: Ctx, ref: ReferenceData, d: ReviewDetail, e
       <dl class="summary">
         <div><dt>${ctx.t('join.kind')}</dt><dd>${ctx.t(d.kind === 'dental' ? 'join.kindDental' : 'join.kindMedical')}</dd></div>
         <div><dt>${ctx.t('join.specialty')}</dt><dd>${spec ? pick(ctx.locale, spec) : ''} — ${d.subspecialtyIds.map((id) => { const s = ref.subspecialtyById.get(id); return s ? pick(ctx.locale, s) : ''; }).join(', ')}</dd></div>
-        <div><dt>${ctx.t('join.gradYear')}</dt><dd>${d.graduation_year}</dd></div>
+        <div><dt>${ctx.t('join.gradYear')}</dt><dd>${d.graduation_year ?? '—'}</dd></div>
         <div><dt>${ctx.t('auth.phone')}</dt><dd dir="ltr">${formatEgyptMobile(d.phone_e164)} ${d.phone_verified_at ? '✓' : ''}</dd></div>
         <div><dt>${ctx.t('join.email')}</dt><dd>${d.email ?? '—'}</dd></div>
         <div><dt>${ctx.t('admin.submitted')}</dt><dd>${formatDateTime(d.created_at, ctx.locale, tz)}</dd></div>

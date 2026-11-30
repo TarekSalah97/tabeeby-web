@@ -43,7 +43,8 @@ export interface DoctorSignup {
   kind: string;
   specialtyId: number;
   subspecialtyIds: number[];
-  graduationYear: number;
+  /** Optional. */
+  graduationYear: number | null;
   positions: PositionInput[];
   /** All uploaded sign-up documents (syndicate card, national ID, licences). */
   files: UploadedFile[];
@@ -103,7 +104,7 @@ export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{
   if (input.subspecialtyIds.some((id) => !validSubs.has(id))) errors['subspecialties'] = 'join.subsMismatch';
 
   const year = now.getUTCFullYear();
-  if (!Number.isInteger(input.graduationYear) || input.graduationYear < 1950 || input.graduationYear > year) errors['graduationYear'] = 'join.gradYearInvalid';
+  if (input.graduationYear !== null && (!Number.isInteger(input.graduationYear) || input.graduationYear < 1950 || input.graduationYear > year)) errors['graduationYear'] = 'join.gradYearInvalid';
 
   const { positions, error: posErr } = cleanPositions(input.positions, now);
   if (posErr) errors['positions'] = posErr;
@@ -173,7 +174,7 @@ export interface OwnDoctor {
   title_ar: string;
   bio: string;
   specialty_id: number;
-  graduation_year: number;
+  graduation_year: number | null;
   gender: 'female' | 'male' | null;
   languages: string[];
   verification_status: 'pending' | 'approved' | 'rejected' | 'suspended';

@@ -270,3 +270,24 @@ test('a doctor can sign up and save the profile without choosing any subspecialt
   assert.equal((await h.db.query('select 1 from doctor_subspecialties where doctor_id = $1', [u.id])).rowCount, 0);
   assert.match((await new Client(h.baseUrl).get('/for-doctors/join')).body, /التخصصات الدقيقة \(اختياري\)/);
 });
+
+test('a doctor can sign up without a graduation year; a wrong year is still refused', async () => {
+  const spec = (await h.db.query<{ id: number }>("select id from specialties where slug = 'nutrition'")).rows[0]!;
+  const phone = testPhone();
+  const doc = new Client(h.baseUrl);
+  const page = await doc.get('/en/for-doctors/join');
+  assert.match(page.body, /Year of graduation, Faculty of Medicine \/ Dentistry \(optional\)/);
+  assert.doesNotMatch(page.body, /name="graduationYear"[^>]*required/);
+  const wrong = await doc.postMultipart('/en/for-doctors/join', joinForm(phone, { specialty: String(spec.id), graduationYear: '1890' }));
+  assert.equal(wrong.status, 422);
+  const ok = await doc.postMultipart('/en/for-doctors/join', joinForm(phone, { specialty: String(spec.id), graduationYear: '' }));
+  assert.equal(ok.status, 303, ok.body.slice(0, 400));
+  const row = (await h.db.query<{ graduation_year: number | null; slug: string; user_id: string }>(
+    'select d.graduation_year, d.slug, d.user_id from doctors d join users u on u.id = d.user_id where u.phone_e164 = $1', [phone])).rows[0]!;
+  assert.equal(row.graduation_year, null);
+  // Once approved, the public page simply leaves the "Graduated" line out.
+  await h.db.query(`update doctors set verification_status = 'approved', verified_at = now() where user_id = $1`, [row.user_id]);
+  const pub = await new Client(h.baseUrl).get(`/en/doctors/${row.slug}`);
+  assert.equal(pub.status, 200);
+  assert.doesNotMatch(pub.body, /<dt>Graduated<\/dt>/);
+});

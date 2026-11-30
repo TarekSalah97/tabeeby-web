@@ -86,7 +86,7 @@ export function joinPage(ctx: Ctx, ref: ReferenceData, o: { values?: Record<stri
           ],
           errors: o.errors,
         })}
-        ${input(ctx, { name: 'graduationYear', label: ctx.t('join.gradYear'), type: 'number', value: str('graduationYear'), inputmode: 'numeric', errors: o.errors, required: true })}
+        ${input(ctx, { name: 'graduationYear', label: ctx.t('join.gradYearOptional'), type: 'number', value: str('graduationYear'), inputmode: 'numeric', errors: o.errors })}
         ${select(ctx, {
           name: 'specialty',
           label: ctx.t('join.specialty'),

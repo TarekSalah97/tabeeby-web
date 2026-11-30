@@ -432,7 +432,7 @@ export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, book
           <dl class="facts">
             <div><dt>${ctx.t('doctor.experience')}</dt><dd>${ctx.t('common.years', { n: formatNumber(d.years, ctx.locale) })}</dd></div>
             <div><dt>${ctx.t('doctor.languages')}</dt><dd>${d.languages.map(langName).join(listSep(ctx))}</dd></div>
-            <div><dt>${ctx.t('doctor.graduated')}</dt><dd>${formatNumber(d.graduationYear, ctx.locale).replace(/[٬,]/g, '')}</dd></div>
+            ${d.graduationYear !== null ? html`<div><dt>${ctx.t('doctor.graduated')}</dt><dd>${formatNumber(d.graduationYear, ctx.locale).replace(/[٬,]/g, '')}</dd></div>` : ''}
           </dl>
         </div>
       </section>

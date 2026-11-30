@@ -287,7 +287,7 @@ export function authRoutes(r: Router): void {
       kind: values.kind,
       specialtyId: Number(values.specialty),
       subspecialtyIds: values.subspecialties.map(Number).filter(Number.isInteger),
-      graduationYear: Number(values.graduationYear),
+      graduationYear: values.graduationYear.trim() ? Number(values.graduationYear) : null,
       positions,
       files: ctx.files,
       consent: field(f, 'consent') === 'yes',

@@ -2100,4 +2100,5 @@ export const ar: Record<keyof typeof en, string> = {
   'hr.paperPhotosLead': "صور روشتات أو طلبات ضافها دكتورك بعد زيارتك.",
   'hr.paperPhotoAlt': "صورة من {doctor}، {date}",
   'quick.photosHint': "JPG أو PNG، لحد {n} صور في المرة. المريض هيشوفها في ملفه.",
+  'join.gradYearOptional': 'سنة التخرج من كلية الطب / طب الأسنان (اختياري)',
 };

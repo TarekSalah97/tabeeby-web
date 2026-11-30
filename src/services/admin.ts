@@ -30,7 +30,7 @@ export async function listForReview(db: Queryable): Promise<{ pending: ReviewLis
 export interface ReviewDetail extends ReviewListItem {
   phone_e164: string;
   email: string | null;
-  graduation_year: number;
+  graduation_year: number | null;
   verification_note: string | null;
   phone_verified_at: Date | null;
   records_enabled: boolean;

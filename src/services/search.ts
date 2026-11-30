@@ -159,7 +159,7 @@ export async function loadCards(db: Queryable, ids: string[], now: Date): Promis
 export interface PublicProfile extends DoctorCard {
   bio: string;
   social: { facebook: string | null; instagram: string | null; tiktok: string | null };
-  graduationYear: number;
+  graduationYear: number | null;
   languages: string[];
   insurerIds: number[];
   positions: { title: string; workplace: string; start: string; end: string | null }[];
@@ -168,7 +168,7 @@ export interface PublicProfile extends DoctorCard {
 
 /** Only approved, active doctors have a public page. */
 export async function getPublicProfile(db: Queryable, slug: string, now: Date): Promise<PublicProfile | null> {
-  const { rows } = await db.query<{ user_id: string; bio: string; graduation_year: number; languages: string[]; facebook_url: string | null; instagram_url: string | null; tiktok_url: string | null }>(
+  const { rows } = await db.query<{ user_id: string; bio: string; graduation_year: number | null; languages: string[]; facebook_url: string | null; instagram_url: string | null; tiktok_url: string | null }>(
     `select d.user_id, d.bio, d.graduation_year, d.languages, d.facebook_url, d.instagram_url, d.tiktok_url
        from doctors d join users u on u.id = d.user_id
       where d.slug = $1 and d.verification_status = 'approved' and u.status = 'active'`,

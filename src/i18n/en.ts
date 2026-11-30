@@ -2097,4 +2097,5 @@ export const en = {
   'hr.paperPhotosLead': "Photos of prescriptions or requests your doctor added after your visit.",
   'hr.paperPhotoAlt': "Photo from {doctor}, {date}",
   'quick.photosHint': "JPG or PNG, up to {n} photos at a time. The patient will see them in their record.",
+  'join.gradYearOptional': 'Year of graduation, Faculty of Medicine / Dentistry (optional)',
 } as const;

@@ -291,3 +291,36 @@ test('a doctor can sign up without a graduation year; a wrong year is still refu
   assert.equal(pub.status, 200);
   assert.doesNotMatch(pub.body, /<dt>Graduated<\/dt>/);
 });
+
+test('subspecialties are tick boxes: a doctor picks several at sign-up and changes them in the profile', async () => {
+  const spec = (await h.db.query<{ id: number }>("select id from specialties where slug = 'nutrition'")).rows[0]!;
+  const subs = (await h.db.query<{ id: number; slug: string }>(
+    "select x.id, x.slug from subspecialties x where x.specialty_id = $1 order by x.id", [spec.id])).rows;
+  const pickIds = (...slugs: string[]) => slugs.map((s) => String(subs.find((x) => x.slug === s)!.id));
+  const phone = testPhone();
+  const doc = new Client(h.baseUrl);
+  const page = await doc.get('/en/for-doctors/join');
+  assert.match(page.body, /<input type="checkbox" name="subspecialties" value="\d+"/);
+  assert.doesNotMatch(page.body, /<select[^>]*name="subspecialties"/);
+  assert.match(page.body, /data-sub-checks-for="specialty"/);
+  const ok = await doc.postMultipart('/en/for-doctors/join', joinForm(phone, { specialty: String(spec.id), subspecialties: pickIds('weight-loss', 'sports-nutrition') }));
+  assert.equal(ok.status, 303, ok.body.slice(0, 400));
+  const id = (await h.db.query<{ id: string }>('select id from users where phone_e164 = $1', [phone])).rows[0]!.id;
+  const saved = async () => (await h.db.query<{ slug: string }>(
+    'select x.slug from doctor_subspecialties ds join subspecialties x on x.id = ds.subspecialty_id where ds.doctor_id = $1 order by x.slug', [id])).rows.map((r) => r.slug);
+  assert.deepEqual(await saved(), ['sports-nutrition', 'weight-loss']);
+
+  // In the profile: the doctor's specialty's boxes, ticked as saved; change to three, then to none.
+  await h.db.query(`update doctors set verification_status = 'approved', verified_at = now() where user_id = $1`, [id]);
+  await h.db.query('update users set phone_verified_at = now() where id = $1', [id]);
+  const dc = new Client(h.baseUrl);
+  await login(dc, phone, 'knee-surgeon-2026');
+  const prof = await dc.get('/en/dashboard/profile');
+  assert.match(prof.body, new RegExp(`name="subspecialties" value="${pickIds('weight-loss')[0]}" checked`));
+  const base = { titleEn: '', titleAr: '', bio: 'Hi', facebook: '', instagram: '', tiktok: '', languages: ['ar'] };
+  assert.equal((await dc.post('/en/dashboard/profile', { ...base, subspecialties: pickIds('weight-loss', 'diabetes-nutrition', 'child-nutrition') })).status, 303);
+  assert.deepEqual(await saved(), ['child-nutrition', 'diabetes-nutrition', 'weight-loss']);
+  await dc.get('/en/dashboard/profile');
+  assert.equal((await dc.post('/en/dashboard/profile', base)).status, 303);
+  assert.deepEqual(await saved(), []);
+});

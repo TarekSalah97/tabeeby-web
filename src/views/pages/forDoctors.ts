@@ -3,7 +3,7 @@ import type { Ctx } from '../../http/context.js';
 import { displayYears } from '../../domain/experience.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
-import { alert, consentField, csrfField, fieldError, icon, input, passwordInput, select, errorSummary, subMap, documentFields } from '../components.js';
+import { alert, consentField, csrfField, fieldError, icon, input, passwordInput, select, errorSummary, subspecialtyChecks, documentFields } from '../components.js';
 import { pick, type MessageKey } from '../../i18n/index.js';
 import type { ReferenceData } from '../../services/reference.js';
 import type { FieldErrors } from '../../services/accounts.js';
@@ -95,21 +95,16 @@ export function joinPage(ctx: Ctx, ref: ReferenceData, o: { values?: Record<stri
           errors: o.errors,
           required: true,
         })}
-        <div data-sub-for="specialty" data-sub-map="${subMap(ctx, ref, 'id')}">
-        ${select(ctx, {
-          name: 'subspecialties',
-          label: ctx.t('join.subspecialties'),
-          multiple: true,
-          size: 6,
-          value: Array.isArray(v['subspecialties']) ? (v['subspecialties'] as string[]) : [],
-          // Without JavaScript every subspecialty is listed; the page script narrows it to the chosen specialty.
-          options: ref.specialties
-            .filter((s) => s.subspecialties.length)
-            .map((s) => ({ group: pick(ctx.locale, s), options: s.subspecialties.map((x) => ({ value: String(x.id), label: pick(ctx.locale, x) })) })),
+        ${subspecialtyChecks(ctx, {
+          legend: ctx.t('join.subspecialties'),
           hint: ctx.t('join.subspecialtiesHint'),
-          errors: o.errors,
+          specialtyField: 'specialty',
+          value: Array.isArray(v['subspecialties']) ? (v['subspecialties'] as string[]) : [],
+          groups: ref.specialties
+            .filter((s) => s.subspecialties.length)
+            .map((s) => ({ specialtyId: s.id, label: pick(ctx.locale, s), options: s.subspecialties.map((x) => ({ value: String(x.id), label: pick(ctx.locale, x) })) })),
+          ...(o.errors ? { errors: o.errors } : {}),
         })}
-        </div>
       </fieldset>
 
       ${documentFields(ctx, DOCTOR_DOCS, o.errors)}

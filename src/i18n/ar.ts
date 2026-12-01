@@ -275,7 +275,7 @@ export const ar: Record<keyof typeof en, string> = {
   'join.gradYear': 'سنة التخرج (كلية الطب / طب الأسنان)',
   'join.specialty': 'التخصص',
   'join.subspecialties': 'التخصصات الدقيقة (اختياري)',
-  'join.subspecialtiesHint': 'ممكن تسيبها فاضية. لاختيار أكتر من واحد اضغط Ctrl (أو ⌘). بتتقبل بس تخصصات تخصصك.',
+  'join.subspecialtiesHint': 'علّم على كل اللي ينطبق عليك، أو سيبها فاضية.',
   'join.card': 'كارنيه عضوية النقابة',
   'join.cardHint': 'صورة أو PDF · JPG أو PNG أو PDF · حتى 10 ميجابايت · لا يراه إلا فريق المراجعة',
   'join.experience': 'الخبرة',

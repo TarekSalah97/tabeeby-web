@@ -272,7 +272,7 @@ export const en = {
   'join.gradYear': 'Year of graduation (Faculty of Medicine / Dentistry)',
   'join.specialty': 'Specialty',
   'join.subspecialties': 'Subspecialties (optional)',
-  'join.subspecialtiesHint': 'You can leave this empty. To choose several, hold Ctrl (or ⌘). Only those of your specialty are accepted.',
+  'join.subspecialtiesHint': 'Tick all that apply, or leave them empty.',
   'join.card': 'Syndicate membership card',
   'join.cardHint': 'Photo or PDF · JPG, PNG or PDF · up to 10 MB · only our verification team sees it',
   'join.experience': 'Experience',

@@ -9,7 +9,7 @@ import { html, attrIf, type SafeHtml } from '../html.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
-import { alert, csrfField, icon, input, ratingBadge, select, statusChip, errorSummary, yearsLabel, doctorAvatar, visitLabel, monthCalendar, dictateAttrs, districtOptionGroups, cityOptions } from '../components.js';
+import { alert, csrfField, icon, input, ratingBadge, select, statusChip, errorSummary, yearsLabel, doctorAvatar, visitLabel, monthCalendar, dictateAttrs, districtOptionGroups, cityOptions, subspecialtyChecks } from '../components.js';
 import { pick, formatDate, formatTime, formatShortDate, formatNumber, type MessageKey } from '../../i18n/index.js';
 import type { ReferenceData } from '../../services/reference.js';
 import type { FieldErrors } from '../../services/accounts.js';
@@ -559,16 +559,13 @@ export function profileEditPage(
         </div>
       </fieldset>
       <div class="form-grid">
-        ${select(ctx, {
-          name: 'subspecialties',
-          label: `${ctx.t('join.subspecialties')}${spec ? ` — ${pick(ctx.locale, spec)}` : ''}`,
-          multiple: true,
-          size: 5,
-          value: o.subspecialtyIds.map(String),
-          options: (spec?.subspecialties ?? []).map((s) => ({ value: String(s.id), label: pick(ctx.locale, s) })),
+        ${spec && spec.subspecialties.length ? subspecialtyChecks(ctx, {
+          legend: `${ctx.t('join.subspecialties')} — ${pick(ctx.locale, spec)}`,
           hint: ctx.t('join.subspecialtiesHint'),
-          errors: o.errors,
-        })}
+          value: o.subspecialtyIds.map(String),
+          groups: [{ specialtyId: spec.id, label: pick(ctx.locale, spec), options: spec.subspecialties.map((s) => ({ value: String(s.id), label: pick(ctx.locale, s) })) }],
+          ...(o.errors ? { errors: o.errors } : {}),
+        }) : ''}
         ${ref.insurers.length
           ? select(ctx, { name: 'insurers', label: ctx.t('profile.insurers'), multiple: true, size: 5, value: o.insurerIds.map(String), options: ref.insurers.map((i) => ({ value: String(i.id), label: pick(ctx.locale, i) })) })
           : ''}

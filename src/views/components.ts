@@ -365,6 +365,28 @@ export function doctorAvatar(ctx: Ctx, d: { slug: string; fullName: string; phot
  * Subspecialties per specialty for the page script that shows only the chosen specialty's
  * subspecialties (JSON in a data attribute; the HTML escaping is undone by getAttribute).
  */
+/**
+ * Subspecialties as tick boxes, grouped by specialty (easy on phones; several can be chosen, or
+ * none). With page script, only the chosen specialty's group shows; ticks in other groups are
+ * cleared. Without it, every group shows and the server accepts only the specialty's own.
+ */
+export function subspecialtyChecks(
+  ctx: Ctx,
+  o: { groups: { specialtyId: number; label: string; options: { value: string; label: string }[] }[]; value: string[]; legend: string; hint: string; specialtyField?: string; errors?: FieldErrors },
+): SafeHtml {
+  const chosen = new Set(o.value);
+  const err = o.errors?.['subspecialties'];
+  return html`<fieldset class="stack-sm sub-checks" id="subspecialties"${o.specialtyField ? html` data-sub-checks-for="${o.specialtyField}"` : ''}${attrIf(!!err, 'aria-invalid="true"')} aria-describedby="subspecialties-hint">
+    <legend class="label">${o.legend}</legend>
+    <p class="hint" id="subspecialties-hint">${o.hint}</p>
+    ${err ? html`<p class="field-error" role="alert">${ctx.t(err)}</p>` : ''}
+    ${o.groups.map((g) => html`<div class="stack-sm" data-sub-group="${String(g.specialtyId)}">
+      ${o.groups.length > 1 ? html`<p class="small muted">${g.label}</p>` : ''}
+      <div class="check-grid">${g.options.map((x) => html`<label class="check"><input type="checkbox" name="subspecialties" value="${x.value}"${attrIf(chosen.has(x.value), 'checked')}><span>${x.label}</span></label>`)}</div>
+    </div>`)}
+  </fieldset>`;
+}
+
 export function subMap(ctx: Ctx, ref: { specialties: { id: number; slug: string; name_en: string; name_ar: string; subspecialties: { id: number; slug: string; name_en: string; name_ar: string }[] }[] }, key: 'id' | 'slug'): string {
   const label = (x: { name_en: string; name_ar: string }) => (ctx.locale === 'ar' ? x.name_ar : x.name_en);
   return JSON.stringify(Object.fromEntries(ref.specialties.map((s) => [String(s[key]), s.subspecialties.map((x) => [String(x[key]), label(x)])])));

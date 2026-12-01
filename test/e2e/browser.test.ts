@@ -380,13 +380,23 @@ test('subspecialties appear as soon as a specialty is picked (search and doctor 
   assert.equal(await subWrap.isHidden(), true);
 
   await page.goto(h.baseUrl + '/en/for-doctors/join');
-  const joinWrap = page.locator('form [data-sub-for]');
+  // Sign-up: tick boxes, shown only for the chosen specialty.
+  const joinWrap = page.locator('form [data-sub-checks-for]');
   assert.equal(await joinWrap.isHidden(), true);
   const specValue = await page.locator('select[name=specialty] option', { hasText: 'Dermatology' }).getAttribute('value');
   await page.locator('select[name=specialty]').selectOption(specValue!);
-  const joinOpts = await page.locator('select[name=subspecialties] option').allTextContents();
-  assert.ok(joinOpts.includes('Acne'), joinOpts.join(','));
+  assert.equal(await joinWrap.isVisible(), true);
+  const joinOpts = await page.locator('form [data-sub-checks-for] label.check:visible').allTextContents();
+  assert.ok(joinOpts.some((o) => o.trim() === 'Acne'), joinOpts.join(','));
   assert.ok(!joinOpts.some((o) => /Interventional|Pediatric cardiology/i.test(o)));
+  // Several can be ticked; switching specialty clears ticks from the old one.
+  const visibleBoxes = page.locator('form [data-sub-checks-for] input[type=checkbox]:visible');
+  await visibleBoxes.nth(0).check();
+  await visibleBoxes.nth(1).check();
+  assert.equal(await page.locator('form [data-sub-checks-for] input[type=checkbox]:checked').count(), 2);
+  const cardio = await page.locator('select[name=specialty] option', { hasText: 'Cardiology' }).first().getAttribute('value');
+  await page.locator('select[name=specialty]').selectOption(cardio!);
+  assert.equal(await page.locator('form [data-sub-checks-for] input[type=checkbox]:checked').count(), 0);
   await page.close();
 });
 

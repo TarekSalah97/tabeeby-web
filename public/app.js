@@ -230,6 +230,30 @@
   });
 })();
 
+// Subspecialty tick boxes follow the chosen specialty: only its group shows; ticks elsewhere are cleared.
+(function () {
+  Array.prototype.forEach.call(document.querySelectorAll('[data-sub-checks-for]'), function (box) {
+    var form = box.closest('form');
+    var spec = form && form.querySelector('select[name="' + box.getAttribute('data-sub-checks-for') + '"]');
+    if (!spec) return;
+    function refresh() {
+      var any = false;
+      Array.prototype.forEach.call(box.querySelectorAll('[data-sub-group]'), function (g) {
+        var on = g.getAttribute('data-sub-group') === spec.value;
+        g.hidden = !on;
+        // The specialty was just chosen above, so its name over the boxes would repeat it.
+        var title = g.querySelector('p.small');
+        if (title) title.hidden = true;
+        if (on) any = true;
+        if (!on) Array.prototype.forEach.call(g.querySelectorAll('input[type=checkbox]'), function (c) { c.checked = false; });
+      });
+      box.hidden = !any;
+    }
+    spec.addEventListener('change', refresh);
+    refresh();
+  });
+})();
+
 // Live waiting-time page: reload every N seconds while the tab is visible (no reload in a hidden tab).
 (function () {
   var el = document.querySelector('[data-autorefresh]');

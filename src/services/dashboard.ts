@@ -42,6 +42,18 @@ export async function doctorDay(db: Queryable, doctorId: string, date: string, t
   ).rows;
 }
 
+/** Bookings (not cancelled) per local day between two dates, inclusive: for the day row and calendar. */
+export async function bookingCountsByDay(db: Queryable, doctorId: string, from: string, to: string, tz: string): Promise<Map<string, number>> {
+  const { rows } = await db.query<{ d: string; n: number }>(
+    `select to_char(starts_at at time zone $4, 'YYYY-MM-DD') as d, count(*)::int as n
+       from appointments
+      where doctor_id = $1 and status <> 'cancelled' and starts_at >= $2 and starts_at < $3
+      group by 1`,
+    [doctorId, zonedToUtc(from, '00:00', tz), zonedToUtc(addDays(to, 1), '00:00', tz), tz],
+  );
+  return new Map(rows.map((r) => [r.d, r.n]));
+}
+
 export async function upcomingWeekCount(db: Queryable, doctorId: string): Promise<number> {
   const { rows } = await db.query<{ n: number }>(
     `select count(*)::int as n from appointments

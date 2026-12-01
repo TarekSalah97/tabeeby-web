@@ -2098,4 +2098,9 @@ export const en = {
   'hr.paperPhotoAlt': "Photo from {doctor}, {date}",
   'quick.photosHint': "JPG or PNG, up to {n} photos at a time. The patient will see them in their record.",
   'join.gradYearOptional': 'Year of graduation, Faculty of Medicine / Dentistry (optional)',
+  'sched.days': "Choose a day",
+  'sched.bookingsN': "{n} booking(s)",
+  'sched.noBookings': "no bookings",
+  'sched.chooseDate': "Choose a date",
+  'sched.dayBar': "Day shown",
 } as const;

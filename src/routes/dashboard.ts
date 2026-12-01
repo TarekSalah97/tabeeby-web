@@ -15,10 +15,10 @@ import {
   getOwnDoctor, listOwnClinics, saveClinic, listOwnRules, addRules, deleteRule, listOwnBlocks, addBlock, deleteBlock,
   listPositions, addPosition, deletePosition, updateProfile, getOwnSelections, toRanges, type ClinicInput, type DayHours, type RuleProblem, setShowIncome, setInstapayAddress, setDoctorPhoto, removeDoctorPhoto, setDoctorPlan,
 } from '../services/doctors.js';
-import { doctorDay, upcomingWeekCount } from '../services/dashboard.js';
+import { doctorDay, upcomingWeekCount, bookingCountsByDay } from '../services/dashboard.js';
 import { changeStatus } from '../services/booking.js';
 import { ratingsFor } from '../services/reviews.js';
-import { todayPage, clinicsPage, hoursPage, profileEditPage, clinicBookPage, planPage, type HoursFormValues, type ClinicBookView } from '../views/pages/dashboard.js';
+import { todayPage, clinicsPage, hoursPage, profileEditPage, clinicBookPage, planPage, DAY_STRIP_BEFORE, DAY_STRIP_DAYS, type HoursFormValues, type ClinicBookView } from '../views/pages/dashboard.js';
 import { bookByClinic, clampClinicDate, clinicSlots, followUpSource, noShowCounts, ownActiveClinics, CLINIC_BOOKING_DAYS, type ClinicBookingInput } from '../services/clinicBooking.js';
 import { doctorInsights, isPeriod } from '../services/insights.js';
 import { insightsPage } from '../views/pages/insights.js';
@@ -140,12 +140,23 @@ export function dashboardRoutes(r: Router): void {
     const tz = ctx.deps.cfg.TIME_ZONE;
     const requested = ctx.query.get('date') ?? '';
     const date = isValidDate(requested) ? requested : todayIn(tz, ctx.deps.now());
-    const [doctor, appointments, weekCount, clinics, rules] = await Promise.all([
+    // "Choose a date" calendar: ?cal=YYYY-MM opens it on that month.
+    const calParam = ctx.query.get('cal') ?? '';
+    const calOpen = /^\d{4}-(0[1-9]|1[0-2])$/.test(calParam);
+    const calMonth = calOpen ? calParam : date.slice(0, 7);
+    // One count query covering the day row and the calendar month.
+    const stripFrom = addDays(date, -DAY_STRIP_BEFORE);
+    const stripTo = addDays(date, DAY_STRIP_DAYS - DAY_STRIP_BEFORE - 1);
+    const monthFrom = `${calMonth}-01`;
+    const [calY, calM] = calMonth.split('-').map(Number) as [number, number];
+    const monthTo = `${calMonth}-${String(new Date(Date.UTC(calY, calM, 0)).getUTCDate()).padStart(2, '0')}`;
+    const [doctor, appointments, weekCount, clinics, rules, dayCounts] = await Promise.all([
       getOwnDoctor(db, user.id),
       doctorDay(db, user.id, date, tz),
       upcomingWeekCount(db, user.id),
       listOwnClinics(db, user.id),
       listOwnRules(db, user.id),
+      bookingCountsByDay(db, user.id, stripFrom < monthFrom ? stripFrom : monthFrom, stripTo > monthTo ? stripTo : monthTo, tz),
     ]);
     const [ratings, noShows, payments, strikeCounts, confirmedToday, resultsToReview] = await Promise.all([
       ratingsFor(db, [user.id]),
@@ -160,7 +171,7 @@ export function dashboardRoutes(r: Router): void {
     const showParam = ctx.query.get('show');
     const show = showParam === 'completed' || showParam === 'waiting' ? showParam : 'all';
     const q = (ctx.query.get('q') ?? '').slice(0, 60);
-    sendHtml(ctx, 200, todayPage(ctx, doctor, { date, appointments, weekCount, clinics, rules, rating, noShows, payments, strikes, confirmedToday, resultsToReview, show, q, notice: ok(ctx) }));
+    sendHtml(ctx, 200, todayPage(ctx, doctor, { date, appointments, weekCount, dayCounts, calMonth, calOpen, clinics, rules, rating, noShows, payments, strikes, confirmedToday, resultsToReview, show, q, notice: ok(ctx) }));
   });
 
   r.post('/dashboard/day-off', async (ctx) => {

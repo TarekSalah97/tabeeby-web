@@ -2101,4 +2101,9 @@ export const ar: Record<keyof typeof en, string> = {
   'hr.paperPhotoAlt': "صورة من {doctor}، {date}",
   'quick.photosHint': "JPG أو PNG، لحد {n} صور في المرة. المريض هيشوفها في ملفه.",
   'join.gradYearOptional': 'سنة التخرج من كلية الطب / طب الأسنان (اختياري)',
+  'sched.days': "اختار اليوم",
+  'sched.bookingsN': "{n} حجز",
+  'sched.noBookings': "مفيش حجوزات",
+  'sched.chooseDate': "اختار تاريخ",
+  'sched.dayBar': "اليوم المعروض",
 };

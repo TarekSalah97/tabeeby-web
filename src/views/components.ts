@@ -1,7 +1,7 @@
 import { html, trusted, attrIf, type SafeHtml, type HtmlValue } from './html.js';
 import type { Ctx } from '../http/context.js';
 import { href } from '../http/context.js';
-import type { MessageKey } from '../i18n/index.js';
+import { formatNumber, type MessageKey } from '../i18n/index.js';
 import { CSRF_FIELD } from '../auth/csrf.js';
 import type { FieldErrors } from '../services/accounts.js';
 import type { District, ReferenceData } from '../services/reference.js';
@@ -412,9 +412,35 @@ const MONTHS: Record<'en' | 'ar', string[]> = {
  * Weeks start on Saturday, as in Egypt. Days outside [min, max] are shown but not clickable;
  * days the clinic is closed are greyed (still clickable, the clinic may add extra hours).
  */
+/**
+ * A row of days to tap (weekday, date and how many bookings), scrolling sideways on a phone.
+ * Plain links, so it works without page script.
+ */
+export function dayStrip(
+  ctx: Ctx,
+  o: { days: string[]; selected: string; today: string; counts: Map<string, number>; dayHref: (d: string) => string },
+): SafeHtml {
+  return html`<nav class="day-strip" aria-label="${ctx.t('sched.days')}" data-day-strip>
+    <ol>${o.days.map((date, i) => {
+      const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+      const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      const count = o.counts.get(date) ?? 0;
+      const showMonth = i === 0 || d === 1;
+      const cls = ['day-chip', date === o.selected ? 'is-selected' : '', date === o.today ? 'is-today' : '', count ? '' : 'is-empty'].filter(Boolean).join(' ');
+      const label = `${date === o.today ? `${ctx.t('common.today')}, ` : ''}${WEEKDAY_SHORT[ctx.locale][wd]} ${d} ${MONTHS[ctx.locale][m - 1]} · ${count ? ctx.t('sched.bookingsN', { n: count }) : ctx.t('sched.noBookings')}`;
+      return html`<li><a class="${cls}" href="${o.dayHref(date)}" aria-label="${label}"${date === o.selected ? html` aria-current="date"` : ''}>
+        <span class="day-wd">${date === o.today ? ctx.t('common.today') : WEEKDAY_SHORT[ctx.locale][wd]}</span>
+        <strong class="day-num">${formatNumber(d, ctx.locale)}</strong>
+        <span class="day-month">${showMonth ? MONTHS[ctx.locale][m - 1] : ''}</span>
+        <span class="day-count">${count ? formatNumber(count, ctx.locale) : '–'}</span>
+      </a></li>`;
+    })}</ol>
+  </nav>`;
+}
+
 export function monthCalendar(
   ctx: Ctx,
-  o: { month: string; selected: string; min: string; max: string; today: string; openWeekdays?: Set<number>; dayHref: (d: string) => string; monthHref: (m: string) => string },
+  o: { month: string; selected: string; min: string; max: string; today: string; openWeekdays?: Set<number>; dayHref: (d: string) => string; monthHref: (m: string) => string; counts?: Map<string, number> },
 ): SafeHtml {
   const [y, m] = o.month.split('-').map(Number) as [number, number];
   const first = `${o.month}-01`;
@@ -434,10 +460,11 @@ export function monthCalendar(
     const inRange = date >= o.min && date <= o.max;
     const closed = o.openWeekdays && !o.openWeekdays.has(wd);
     const cls = ['cal-cell', date === o.selected ? 'is-selected' : '', date === o.today ? 'is-today' : '', closed ? 'is-closed' : ''].filter(Boolean).join(' ');
-    const label = `${d} ${MONTHS[ctx.locale][m - 1]}`;
+    const count = o.counts?.get(date) ?? 0;
+    const label = `${d} ${MONTHS[ctx.locale][m - 1]}${count ? ` · ${ctx.t('sched.bookingsN', { n: count })}` : ''}`;
     cells.push(
       inRange
-        ? html`<a class="${cls}" href="${o.dayHref(date)}" aria-label="${label}"${date === o.selected ? html` aria-current="date"` : ''}>${d}</a>`
+        ? html`<a class="${cls}${count ? ' has-count' : ''}" href="${o.dayHref(date)}" aria-label="${label}"${date === o.selected ? html` aria-current="date"` : ''}>${d}${count ? html`<span class="cal-count" aria-hidden="true">${formatNumber(count, ctx.locale)}</span>` : ''}</a>`
         : html`<span class="${cls} is-out" aria-disabled="true">${d}</span>`,
     );
   }

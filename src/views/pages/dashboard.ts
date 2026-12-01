@@ -9,7 +9,7 @@ import { html, attrIf, type SafeHtml } from '../html.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
-import { alert, csrfField, icon, input, ratingBadge, select, statusChip, errorSummary, yearsLabel, doctorAvatar, visitLabel, monthCalendar, dictateAttrs, districtOptionGroups, cityOptions, subspecialtyChecks } from '../components.js';
+import { alert, csrfField, icon, input, ratingBadge, select, statusChip, errorSummary, yearsLabel, doctorAvatar, visitLabel, monthCalendar, dictateAttrs, districtOptionGroups, cityOptions, subspecialtyChecks, dayStrip } from '../components.js';
 import { pick, formatDate, formatTime, formatShortDate, formatNumber, type MessageKey } from '../../i18n/index.js';
 import type { ReferenceData } from '../../services/reference.js';
 import type { FieldErrors } from '../../services/accounts.js';
@@ -27,6 +27,10 @@ import type { Slot } from '../../domain/availability.js';
 import { planChoices } from './forDoctors.js';
 
 export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan' | 'quick';
+
+/** The day row shows a few days before the chosen one and the rest after it (two weeks in all). */
+export const DAY_STRIP_BEFORE = 3;
+export const DAY_STRIP_DAYS = 14;
 
 /** Doctors without the full clinic system can still add prescriptions, requests and photos to Tabeeby patients' records. */
 export const quickAvailable = (doctor: Pick<OwnDoctor, 'plan' | 'records_enabled'>): boolean => doctor.plan === 'profile' || !doctor.records_enabled;
@@ -120,6 +124,11 @@ export function todayPage(
     date: string;
     appointments: DoctorDayAppointment[];
     weekCount: number;
+    /** Bookings per day for the day row and the month calendar. */
+    dayCounts?: Map<string, number>;
+    /** Month shown in the "Choose a date" calendar, and whether it is open. */
+    calMonth?: string;
+    calOpen?: boolean;
     clinics: ClinicRow[];
     rules: RuleRow[];
     rating?: { avg: number; count: number } | null;
@@ -207,11 +216,40 @@ export function todayPage(
         </form></details>`
     : '';
 
+  // Day bar: the day in full, ‹ Today ›, "Choose a date" (month calendar), and two weeks of days to tap.
+  const today = todayIn(tz, ctx.deps.now());
+  const dayHref = (d: string) => href(ctx, '/dashboard', { date: d === today ? undefined : d });
+  const counts = o.dayCounts ?? new Map<string, number>();
+  const calMonth = o.calMonth ?? o.date.slice(0, 7);
+  const openWeekdays = o.rules.length ? new Set(o.rules.map((r) => r.weekday)) : undefined;
+  const dayBar = html`<section class="panel day-bar stack-sm" aria-labelledby="day-title">
+      <div class="row-between">
+        <h2 id="day-title" class="h3">${dayLabel}${isToday ? html` <span class="chip status-confirmed">${ctx.t('common.today')}</span>` : ''}</h2>
+        <div class="row-wrap">
+          <a class="btn btn-outline btn-sm" href="${dayHref(addDays(o.date, -1))}">${icon.chevronStart}<span class="sr-only">${ctx.t('dash.prevDay')}</span></a>
+          ${isToday ? '' : html`<a class="btn btn-outline btn-sm" href="${href(ctx, '/dashboard')}">${ctx.t('common.today')}</a>`}
+          <a class="btn btn-outline btn-sm" href="${dayHref(addDays(o.date, 1))}">${icon.chevronEnd}<span class="sr-only">${ctx.t('dash.nextDay')}</span></a>
+          <details class="day-picker" id="day-picker"${attrIf(!!o.calOpen, 'open')}>
+            <summary class="btn btn-outline btn-sm">${icon.calendar}${ctx.t('sched.chooseDate')}</summary>
+            <div class="day-picker-pop">${monthCalendar(ctx, {
+              month: calMonth, selected: o.date, today,
+              min: addDays(today, -366), max: addDays(today, 366),
+              ...(openWeekdays ? { openWeekdays } : {}),
+              counts,
+              dayHref,
+              monthHref: (m) => `${href(ctx, '/dashboard', { date: o.date === today ? undefined : o.date, cal: m })}#day-picker`,
+            })}</div>
+          </details>
+        </div>
+      </div>
+      ${dayStrip(ctx, { days: Array.from({ length: DAY_STRIP_DAYS }, (_, i) => addDays(o.date, i - DAY_STRIP_BEFORE)), selected: o.date, today, counts, dayHref })}
+    </section>`;
+
   const content = html`
     ${strikeBanner}
     <div class="row-between">
       <div><h1>${ctx.t('dash.greeting', { name: secretary ? ctx.user!.fullName : doctor.full_name })}</h1>
-        <p class="muted">${secretary ? html`${ctx.t('team.workingFor', { doctor: doctor.full_name })} · ` : ''}${dayLabel}</p></div>
+        ${secretary ? html`<p class="muted">${ctx.t('team.workingFor', { doctor: doctor.full_name })}</p>` : ''}</div>
       ${canBook ? html`<a class="btn btn-primary btn-lg" href="${href(ctx, '/dashboard/book', { date: o.date })}">${icon.plus}${ctx.t('cbook.add')}</a>` : ''}
     </div>
     ${setup}
@@ -227,6 +265,7 @@ export function todayPage(
       <div class="kpi"><span>${ctx.t('dash.kpiWeek')}</span><strong>${n(o.weekCount)}</strong></div>
       <div class="kpi"><span>${ctx.t('dash.kpiRating')}</span>${o.rating ? html`<strong>${ratingBadge(ctx, o.rating)}</strong>` : html`<span class="muted">${ctx.t('dash.noRatingYet')}</span>`}</div>
     </div>
+    ${dayBar}
     <section class="panel flush">
       <div class="panel-head row-between">
         <h2>${show === 'completed' ? ctx.t('sched.completedTitle', { n: n(done) }) : show === 'waiting' ? ctx.t('sched.waitingTitle', { n: n(waiting) }) : ctx.t('dash.scheduleFor')}
@@ -238,11 +277,6 @@ export function todayPage(
           <input id="sched-q" type="search" name="q" value="${q}" maxlength="60" placeholder="${ctx.t('sched.searchPlaceholder')}" autocomplete="off" enterkeyhint="search">
           <button class="btn btn-outline btn-sm" type="submit">${icon.search}<span class="sr-only">${ctx.t('sched.searchLabel')}</span></button>
         </form>
-        <nav class="row-wrap" aria-label="${ctx.t('dash.scheduleFor')}">
-          <a class="btn btn-outline btn-sm" href="${href(ctx, '/dashboard', { date: addDays(o.date, -1) })}">${icon.chevronStart}<span class="sr-only">${ctx.t('dash.prevDay')}</span></a>
-          ${isToday ? '' : html`<a class="btn btn-outline btn-sm" href="${href(ctx, '/dashboard')}">${ctx.t('common.today')}</a>`}
-          <a class="btn btn-outline btn-sm" href="${href(ctx, '/dashboard', { date: addDays(o.date, 1) })}">${icon.chevronEnd}<span class="sr-only">${ctx.t('dash.nextDay')}</span></a>
-        </nav>
       </div>
       ${rows.length
         ? html`<div class="table-scroll"><table class="table cards-on-phone"${attrIf(reorderIn > 0, `data-reorder-in="${reorderIn}"`)}>

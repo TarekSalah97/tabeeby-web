@@ -254,6 +254,23 @@
   });
 })();
 
+// Day row on the schedule: start with the chosen day in view (no animation, no page jump).
+(function () {
+  var strip = document.querySelector('[data-day-strip]');
+  var cur = strip && strip.querySelector('[aria-current="date"]');
+  if (!cur) return;
+  var li = cur.parentNode;
+  strip.scrollLeft += li.getBoundingClientRect().left - strip.getBoundingClientRect().left - (strip.clientWidth - li.clientWidth) / 2;
+})();
+
+// "Choose a date": close the calendar with Escape or a tap outside it.
+(function () {
+  var picker = document.getElementById('day-picker');
+  if (!picker) return;
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && picker.open) { picker.open = false; picker.querySelector('summary').focus(); } });
+  document.addEventListener('click', function (e) { if (picker.open && !picker.contains(e.target)) picker.open = false; });
+})();
+
 // Live waiting-time page: reload every N seconds while the tab is visible (no reload in a hidden tab).
 (function () {
   var el = document.querySelector('[data-autorefresh]');

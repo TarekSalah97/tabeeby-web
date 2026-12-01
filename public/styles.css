@@ -1164,3 +1164,30 @@ tr.row-done td { opacity: .72; }
 tr.row-done td.cell-actions { opacity: 1; }
 tr[hidden] { display: none !important; }
 .switch-option { justify-content: flex-start; text-align: start; padding-block: 14px; }
+
+/* Schedule day bar: the day in full, ‹ Today ›, "Choose a date", and a row of days to tap. */
+.day-bar { padding-block: 14px; }
+.day-bar h2 { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.day-strip { overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; margin-inline: -4px; padding: 4px; }
+.day-strip ol { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.day-strip li { flex: 0 0 auto; scroll-snap-align: center; }
+.day-chip { display: grid; justify-items: center; gap: 2px; min-width: 64px; min-height: 88px; padding: 8px 6px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-decoration: none; }
+.day-chip:hover { border-color: var(--primary); }
+.day-chip:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.day-wd { font-size: .8rem; font-weight: 700; color: var(--muted); }
+.day-num { font-size: 1.35rem; line-height: 1.1; }
+.day-month { font-size: .7rem; color: var(--muted); min-height: 1em; }
+.day-count { font-size: .8rem; font-weight: 700; min-width: 26px; text-align: center; padding: 1px 6px; border-radius: 999px; background: var(--primary-tint); color: var(--primary); }
+.day-chip.is-empty .day-count { background: transparent; color: var(--muted); font-weight: 400; }
+.day-chip.is-today { border: 2px solid var(--primary); }
+.day-chip.is-selected { background: var(--primary); border-color: var(--primary); color: #fff; }
+.day-chip.is-selected .day-wd, .day-chip.is-selected .day-month { color: rgba(255, 255, 255, .85); }
+.day-chip.is-selected .day-count { background: #fff; color: var(--primary); }
+.day-picker { position: relative; }
+.day-picker > summary { list-style: none; cursor: pointer; }
+.day-picker > summary::-webkit-details-marker { display: none; }
+.day-picker-pop { position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 30; width: min(420px, calc(100vw - 32px)); padding: 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 12px 32px rgba(0, 0, 0, .14); }
+@media (max-width: 640px) { .day-picker-pop { position: fixed; inset-inline: 16px; top: auto; bottom: 16px; width: auto; } }
+.cal-cell.has-count { grid-template-rows: auto auto; align-content: center; gap: 2px; line-height: 1; }
+.cal-count { font-size: .65rem; font-weight: 700; line-height: 1; padding: 2px 5px; border-radius: 999px; background: var(--primary-tint); color: var(--primary); }
+.cal-cell.is-selected .cal-count { background: #fff; }

@@ -44,7 +44,15 @@ export function planPage(ctx: Ctx, doctor: OwnDoctor, notice?: { kind: 'success'
       ${planChoices(ctx, doctor.plan)}
       ${doctor.plan === 'clinic' ? html`<p class="hint">${ctx.t('plan.keepNote')}</p>` : ''}
       <div><button class="btn btn-primary" type="submit">${ctx.t('plan.save')}</button></div>
-    </form>`;
+    </form>
+    ${doctor.plan === 'clinic'
+      ? html`<form class="panel stack" method="post" action="${href(ctx, '/dashboard/plan/paper-history')}" id="paper-history">
+          ${csrfField(ctx)}
+          <h2 class="h3">${ctx.t('hist.setting')}</h2>
+          <label class="check"><input type="checkbox" name="paperHistory" value="yes"${attrIf(doctor.paper_history, 'checked')}><span>${ctx.t('hist.settingLabel')}</span></label>
+          <div><button class="btn btn-outline" type="submit">${ctx.t('plan.save')}</button></div>
+        </form>`
+      : ''}`;
   return shell(ctx, doctor, 'plan', content, notice);
 }
 

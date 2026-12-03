@@ -36,6 +36,7 @@ import { isUuid } from '../http/router.js';
 import { isMessageKey, type MessageKey } from '../i18n/index.js';
 import type { AppointmentStatus } from '../domain/appointmentStatus.js';
 import { formValue, noticeFrom, errorFrom, uuidParam, startSession, homeFor } from './helpers.js';
+import { setPaperHistory } from '../services/historyPhotos.js';
 
 /** Doctors must have verified their phone before using the dashboard. */
 /**
@@ -587,6 +588,13 @@ export function dashboardRoutes(r: Router): void {
   r.get('/dashboard/plan', async (ctx) => {
     const user = requireDoctor(ctx);
     if (user) sendHtml(ctx, 200, planPage(ctx, await getOwnDoctor(ctx.deps.db, user.id), ok(ctx)));
+  });
+
+  r.post('/dashboard/plan/paper-history', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    await setPaperHistory(ctx.deps.db, user.id, formValue(ctx, 'paperHistory') === 'yes', ctx.ip);
+    redirect(ctx, href(ctx, '/dashboard/plan', { ok: 'paperHistorySaved' }));
   });
 
   r.post('/dashboard/plan', async (ctx) => {

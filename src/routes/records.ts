@@ -31,6 +31,7 @@ import { formValue, noticeFrom, errorFrom, uuidParam } from './helpers.js';
 import { patientGatePage } from '../views/pages/auth.js';
 import type { MessageKey } from '../i18n/index.js';
 import { quickRecordAvailable, listQuickVisits, getQuickVisit, addQuickRecord } from '../services/quickRecord.js';
+import { addHistoryPhotos, listHistoryPhotos, readHistoryPhoto, removeHistoryPhoto } from '../services/historyPhotos.js';
 
 /** A signed-in doctor whose clinical records are switched on. Everyone else gets "not found". */
 async function recordsDoctor(ctx: Ctx, area: DoctorArea = 'doctor'): Promise<{ user: SessionUser; doctor: OwnDoctor } | null> {
@@ -207,7 +208,11 @@ export function recordsRoutes(r: Router): void {
     const record = await getRecord(ctx.deps.db, d.user.id, id);
     await auditRecordView(ctx.deps.db, d.user.id, id, ctx.ip);
     const notice = noticeFrom(ctx);
-    sendHtml(ctx, 200, recordPage(ctx, d.doctor, record, d.user.actingAssistantId ? [] : await listVisits(ctx.deps.db, d.user.id, id), notice ? { kind: 'success', key: notice } : undefined));
+    const err = errorFrom(ctx);
+    const shown = ctx.query.get('h') ?? undefined;
+    sendHtml(ctx, 200, recordPage(ctx, d.doctor, record, d.user.actingAssistantId ? [] : await listVisits(ctx.deps.db, d.user.id, id),
+      notice ? { kind: 'success', key: notice } : err ? { kind: 'error', key: err } : undefined, undefined,
+      { photos: await listHistoryPhotos(ctx.deps.db, d.user.id, id), ...(shown ? { shown } : {}) }));
   });
 
   // ---- link a walk-in file to the patient's Tabeeby account with the code they show
@@ -218,8 +223,9 @@ export function recordsRoutes(r: Router): void {
     const check = await checkLinkCode(ctx.deps, d.user.id, id, formValue(ctx, 'code'));
     const record = await getRecord(ctx.deps.db, d.user.id, id);
     const visits = d.user.actingAssistantId ? [] : await listVisits(ctx.deps.db, d.user.id, id);
-    if (!check.ok) return sendHtml(ctx, 422, recordPage(ctx, d.doctor, record, visits, { kind: 'error', key: check.error }));
-    sendHtml(ctx, 200, recordPage(ctx, d.doctor, record, visits, undefined, { owner: check.owner, code: check.code }));
+    const history = { photos: await listHistoryPhotos(ctx.deps.db, d.user.id, id) };
+    if (!check.ok) return sendHtml(ctx, 422, recordPage(ctx, d.doctor, record, visits, { kind: 'error', key: check.error }, undefined, history));
+    sendHtml(ctx, 200, recordPage(ctx, d.doctor, record, visits, undefined, { owner: check.owner, code: check.code }, history));
   });
 
   r.post('/dashboard/patients/:id/link-code/confirm', async (ctx) => {
@@ -229,7 +235,8 @@ export function recordsRoutes(r: Router): void {
     const problem = await confirmLinkCode(ctx.deps, d.user.id, id, formValue(ctx, 'code'), ctx.ip);
     if (problem) {
       const record = await getRecord(ctx.deps.db, d.user.id, id);
-      return sendHtml(ctx, 422, recordPage(ctx, d.doctor, record, d.user.actingAssistantId ? [] : await listVisits(ctx.deps.db, d.user.id, id), { kind: 'error', key: problem }));
+      return sendHtml(ctx, 422, recordPage(ctx, d.doctor, record, d.user.actingAssistantId ? [] : await listVisits(ctx.deps.db, d.user.id, id), { kind: 'error', key: problem },
+        undefined, { photos: await listHistoryPhotos(ctx.deps.db, d.user.id, id) }));
     }
     redirect(ctx, href(ctx, `/dashboard/patients/${id}`, { ok: 'fileLinkedByCode' }));
   });
@@ -357,6 +364,33 @@ export function recordsRoutes(r: Router): void {
       rx, lab, medicines: await listDoctorMedicines(ctx.deps.db, q.user.id),
       ...('problem' in result ? { problem: result.problem } : { error: result.error }),
     }));
+  });
+
+  // ---- Photos of the patient's history written on paper (patient file)
+  r.post('/dashboard/patients/:id/history-photos', async (ctx) => {
+    const d = await recordsDoctor(ctx, 'files');
+    if (!d) return;
+    const id = uuidParam(ctx, 'id');
+    const err = await addHistoryPhotos(ctx.deps, d.user.id, d.user.actingAssistantId ?? d.user.id, id, ctx.files, ctx.ip);
+    redirect(ctx, href(ctx, `/dashboard/patients/${id}`, err ? { error: err } : { ok: 'histSaved' }) + '#history');
+  });
+
+  r.get('/dashboard/history-photos/:id', async (ctx) => {
+    const d = await recordsDoctor(ctx, 'files');
+    if (!d) return;
+    const photo = await readHistoryPhoto(ctx.deps, d.user.id, uuidParam(ctx, 'id'));
+    applyDocumentHeaders(ctx.res);
+    ctx.res.statusCode = 200;
+    ctx.res.setHeader('Content-Type', photo.mime);
+    ctx.res.setHeader('Content-Disposition', 'inline');
+    ctx.res.end(photo.data);
+  });
+
+  r.post('/dashboard/history-photos/:id/remove', async (ctx) => {
+    const d = await recordsDoctor(ctx, 'files');
+    if (!d) return;
+    const recordId = await removeHistoryPhoto(ctx.deps, d.user.id, d.user.actingAssistantId ?? d.user.id, uuidParam(ctx, 'id'), ctx.ip);
+    redirect(ctx, href(ctx, `/dashboard/patients/${recordId}`, { ok: 'histRemoved' }) + '#history');
   });
 
   r.get('/dashboard/visit-photos/:id', async (ctx) => {

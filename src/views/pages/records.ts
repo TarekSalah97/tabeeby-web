@@ -8,7 +8,7 @@ import type { Ctx } from '../../http/context.js';
 import { href, alternateHref } from '../../http/context.js';
 import { layout } from '../layout.js';
 import { alert, csrfField, input, select, fieldError, errorSummary, icon, dictateAttrs } from '../components.js';
-import { formatFullDate as formatDate, formatFullDateTime as formatDateTime, formatNumber, pick, type MessageKey } from '../../i18n/index.js';
+import { formatFullDate as formatDate, formatFullDateTime as formatDateTime, formatNumber, formatShortDate, pick, type MessageKey } from '../../i18n/index.js';
 import type { FieldErrors } from '../../services/accounts.js';
 import type { OwnDoctor } from '../../services/doctors.js';
 import type { ReferenceData } from '../../services/reference.js';
@@ -24,6 +24,7 @@ import { todayIn } from '../../domain/time.js';
 import { formatEgyptMobile, maskEgyptMobile } from '../../domain/phone.js';
 import { shell } from './dashboard.js';
 import { QUICK_WINDOW_DAYS, type QuickVisit, type QuickVisitDetail } from '../../services/quickRecord.js';
+import type { HistoryPhoto } from '../../services/historyPhotos.js';
 
 type Notice = { kind: 'success' | 'error'; key: MessageKey };
 
@@ -244,6 +245,38 @@ function linkPanel(ctx: Ctx, r: PatientRecord, link?: { owner: { name: string; p
   </details>`;
 }
 
+/**
+ * The patient's history written on paper: the chosen (or latest) sheet big and fitted to the
+ * screen (tap to open it full size and zoom), older sheets as thumbnails, and a quick add.
+ */
+function historySection(ctx: Ctx, recordId: string, photos: HistoryPhoto[], shownId?: string): SafeHtml {
+  const tz = ctx.deps.cfg.TIME_ZONE;
+  const shown = photos.find((p) => p.id === shownId) ?? photos[0];
+  const src = (p: HistoryPhoto) => href(ctx, `/dashboard/history-photos/${p.id}`);
+  const alt = (p: HistoryPhoto) => ctx.t('hist.alt', { date: formatDateTime(p.created_at, ctx.locale, tz) });
+  return html`<section class="panel stack" id="history" aria-labelledby="history-title">
+    <div class="row-between"><h2 id="history-title">${ctx.t('hist.title')}</h2>
+      ${shown ? html`<span class="small muted">${formatDateTime(shown.created_at, ctx.locale, tz)}</span>` : ''}</div>
+    ${shown
+      ? html`<figure class="hist-main"><a href="${src(shown)}" target="_blank" rel="noopener" aria-label="${ctx.t('hist.openFull')}">
+            <img src="${src(shown)}" alt="${alt(shown)}"></a>
+          <figcaption class="small muted">${ctx.t('hist.zoomHint')}</figcaption></figure>
+        ${photos.length > 1
+          ? html`<div class="hist-thumbs" role="list" aria-label="${ctx.t('hist.older')}">${photos.map((p) => html`<a role="listitem" class="hist-thumb${p.id === shown.id ? ' is-current' : ''}" href="${href(ctx, `/dashboard/patients/${recordId}`, { h: p.id })}#history"${p.id === shown.id ? html` aria-current="true"` : ''}>
+              <img src="${src(p)}" alt="${alt(p)}" loading="lazy"><span class="small">${formatShortDate(p.created_at, ctx.locale, tz)}</span></a>`)}</div>`
+          : ''}
+        <form method="post" action="${href(ctx, `/dashboard/history-photos/${shown.id}/remove`)}">${csrfField(ctx)}
+          <button type="submit" class="btn btn-ghost btn-sm danger" data-confirm="${ctx.t('hist.removeConfirm')}">${ctx.t('hist.remove')}</button></form>`
+      : html`<p class="muted">${ctx.t('hist.none')}</p>`}
+    <form method="post" action="${href(ctx, `/dashboard/patients/${recordId}/history-photos`)}" enctype="multipart/form-data" class="stack-sm">
+      ${csrfField(ctx)}
+      <p class="label">${ctx.t('hist.add')}</p>
+      ${photoPickers(ctx, 'hist', 'hist.addHint')}
+      <div><button type="submit" class="btn btn-primary">${ctx.t('hist.save')}</button></div>
+    </form>
+  </section>`;
+}
+
 export function recordPage(
   ctx: Ctx,
   doctor: OwnDoctor,
@@ -251,9 +284,12 @@ export function recordPage(
   visits: VisitSummary[],
   notice?: Notice,
   link?: { owner: { name: string; phone: string }; code: string },
+  history?: { photos: HistoryPhoto[]; shown?: string },
 ): SafeHtml {
   const tz = ctx.deps.cfg.TIME_ZONE;
   const phone = r.phone_e164 ?? r.account_phone;
+  const historyBlock = historySection(ctx, r.id, history?.photos ?? [], history?.shown);
+  const historyFirst = doctor.paper_history;
   const row = (label: MessageKey, value: HtmlValue) => html`<div><dt>${ctx.t(label)}</dt><dd>${value}</dd></div>`;
   const content = html`
     <a href="${href(ctx, '/dashboard/patients')}">← ${ctx.t('records.title')}</a>
@@ -268,6 +304,7 @@ export function recordPage(
     </div>
     ${r.allergies ? alert('warning', html`<span class="prose">${r.allergies}</span>`, ctx.t('records.allergies')) : ''}
     ${linkPanel(ctx, r, link)}
+    ${historyFirst ? historyBlock : ''}
     <div class="card-grid two">
       <section class="panel stack">
         <h2>${ctx.t('records.personal')}</h2>
@@ -289,6 +326,7 @@ export function recordPage(
         </dl>
       </section>
     </div>
+    ${!historyFirst && history?.photos.length ? historyBlock : ''}
     ${isSecretary(ctx)
       ? html`<p class="hint">${ctx.t('team.visitsDoctorOnly')}</p>`
       : html`<section class="panel stack">

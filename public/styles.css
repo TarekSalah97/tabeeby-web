@@ -1191,3 +1191,13 @@ tr[hidden] { display: none !important; }
 .cal-cell.has-count { grid-template-rows: auto auto; align-content: center; gap: 2px; line-height: 1; }
 .cal-count { font-size: .65rem; font-weight: 700; line-height: 1; padding: 2px 5px; border-radius: 999px; background: var(--primary-tint); color: var(--primary); }
 .cal-cell.is-selected .cal-count { background: #fff; }
+
+/* Patient history on paper: the sheet fitted to the screen, older sheets as a row of thumbnails. */
+.hist-main { margin: 0; display: grid; gap: 6px; }
+.hist-main a { display: block; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--bg); }
+.hist-main img { display: block; width: 100%; height: auto; max-height: 85vh; object-fit: contain; margin-inline: auto; }
+.hist-thumbs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.hist-thumb { flex: 0 0 auto; display: grid; gap: 2px; justify-items: center; width: 84px; text-decoration: none; color: var(--muted); }
+.hist-thumb img { width: 84px; height: 108px; object-fit: cover; border-radius: 10px; border: 2px solid var(--line); background: var(--bg); }
+.hist-thumb.is-current img { border-color: var(--primary); }
+.hist-thumb.is-current { color: var(--primary); font-weight: 700; }

@@ -181,6 +181,8 @@ export interface OwnDoctor {
   records_enabled: boolean;
   /** 'profile' (profile pages only, a secretary runs the queue) or 'clinic' (full system). */
   plan: 'profile' | 'clinic';
+  /** Writes the patient's history on paper; its photo opens first in the patient file. */
+  paper_history: boolean;
   verification_note: string | null;
   /** The doctor chose to use the Income section and payment buttons. */
   show_income: boolean;
@@ -233,7 +235,7 @@ export async function setDoctorPlan(deps: Deps, doctorId: string, plan: string, 
 export async function getOwnDoctor(db: Queryable, userId: string): Promise<OwnDoctor> {
   const { rows } = await db.query<OwnDoctor>(
     `select d.user_id, d.slug, d.kind, u.full_name, d.title_en, d.title_ar, d.bio, d.specialty_id, d.graduation_year,
-            d.gender, d.languages, d.verification_status, d.verification_note, d.records_enabled, d.plan, d.show_income, d.instapay_address,
+            d.gender, d.languages, d.verification_status, d.verification_note, d.records_enabled, d.plan, d.paper_history, d.show_income, d.instapay_address,
             d.facebook_url, d.instagram_url, d.tiktok_url,
             case when d.photo_key is not null then floor(extract(epoch from d.photo_updated_at) * 1000)::float8 end as photo_version
        from doctors d join users u on u.id = d.user_id where d.user_id = $1`,

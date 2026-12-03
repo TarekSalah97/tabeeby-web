@@ -24,7 +24,7 @@ import {
 } from '../services/records.js';
 import {
   patientsListPage, newRecordPage, editRecordPage, recordPage, recordValuesFrom, newVisitPage, visitPage,
-  prescriptionPrintPage, labOrderPrintPage, visitPrintPage, quickListPage, quickAddPage, type RxFormValues, type LabFormValues,
+  prescriptionPrintPage, labOrderPrintPage, visitPrintPage, quickListPage, quickAddPage, rxFormsListPage, rxFormEditPage, type RxFormValues, type LabFormValues,
 } from '../views/pages/records.js';
 import { requireDoctor, type DoctorArea } from './dashboard.js';
 import { formValue, noticeFrom, errorFrom, uuidParam } from './helpers.js';
@@ -32,6 +32,7 @@ import { patientGatePage } from '../views/pages/auth.js';
 import type { MessageKey } from '../i18n/index.js';
 import { quickRecordAvailable, listQuickVisits, getQuickVisit, addQuickRecord } from '../services/quickRecord.js';
 import { addHistoryPhotos, listHistoryPhotos, readHistoryPhoto, removeHistoryPhoto } from '../services/historyPhotos.js';
+import { listRxForms, getRxForm, saveRxForm, removeRxForm, readRxFormPhoto, tickedFormLines } from '../services/rxForms.js';
 
 /** A signed-in doctor whose clinical records are switched on. Everyone else gets "not found". */
 async function recordsDoctor(ctx: Ctx, area: DoctorArea = 'doctor'): Promise<{ user: SessionUser; doctor: OwnDoctor } | null> {
@@ -67,6 +68,15 @@ function rxForm(ctx: Ctx): RxInput & RxFormValues {
     timing: cols.timing[i] ?? '', duration: cols.duration[i] ?? '', instructions: cols.instructions[i] ?? '',
   }));
   return { lines, notes: formValue(ctx, 'rx_notes') };
+}
+
+/** The prescription part of a form plus any medicines ticked on the doctor's fixed forms (added first). */
+async function rxFormWithTicks(ctx: Ctx, doctorId: string): Promise<RxInput & RxFormValues> {
+  const base = rxForm(ctx);
+  const ticked = await tickedFormLines(ctx.deps.db, doctorId, fieldAll(ctx.form, 'rxform_item'));
+  if (!ticked.length) return base;
+  const typed = new Set(base.lines.map((l) => l.medicine.trim().toLowerCase()).filter(Boolean));
+  return { ...base, lines: [...ticked.filter((l) => !typed.has(l.medicine.toLowerCase())), ...base.lines] };
 }
 
 /** The lab part of a form: ticked tests, typed tests, plus any ticked quick sets (expanded here). */
@@ -278,8 +288,8 @@ export function recordsRoutes(r: Router): void {
     if (!d) return;
     const record = await getRecord(ctx.deps.db, d.user.id, uuidParam(ctx, 'id'));
     const appointmentId = optionalUuid(ctx.query.get('appointment'));
-    const [medicines, labSets] = await Promise.all([listDoctorMedicines(ctx.deps.db, d.user.id), listLabSets(ctx.deps.db, d.user.id)]);
-    sendHtml(ctx, 200, newVisitPage(ctx, d.doctor, record, { appointmentId, medicines, labSets, notice: noticeFrom(ctx) }));
+    const [medicines, labSets, rxForms] = await Promise.all([listDoctorMedicines(ctx.deps.db, d.user.id), listLabSets(ctx.deps.db, d.user.id), listRxForms(ctx.deps.db, d.user.id)]);
+    sendHtml(ctx, 200, newVisitPage(ctx, d.doctor, record, { appointmentId, medicines, labSets, rxForms, notice: noticeFrom(ctx) }));
   });
 
   r.post('/dashboard/patients/:id/visits', async (ctx) => {
@@ -288,12 +298,12 @@ export function recordsRoutes(r: Router): void {
     const id = uuidParam(ctx, 'id');
     const appointmentId = optionalUuid(formValue(ctx, 'appointment'));
     const notes = notesForm(ctx);
-    const rx = rxForm(ctx);
+    const rx = await rxFormWithTicks(ctx, d.user.id);
     const lab = await labForm(ctx, d.user.id);
     const result = await createVisit(ctx.deps, d.user.id, id, { notes, appointmentId, rx, lab }, ctx.ip);
     if ('errors' in result) {
-      const [record, medicines, labSets] = await Promise.all([getRecord(ctx.deps.db, d.user.id, id), listDoctorMedicines(ctx.deps.db, d.user.id), listLabSets(ctx.deps.db, d.user.id)]);
-      return sendHtml(ctx, 422, newVisitPage(ctx, d.doctor, record, { appointmentId, notes, rx, lab, errors: result.errors, medicines, labSets }));
+      const [record, medicines, labSets, rxForms] = await Promise.all([getRecord(ctx.deps.db, d.user.id, id), listDoctorMedicines(ctx.deps.db, d.user.id), listLabSets(ctx.deps.db, d.user.id), listRxForms(ctx.deps.db, d.user.id)]);
+      return sendHtml(ctx, 422, newVisitPage(ctx, d.doctor, record, { appointmentId, notes, rx, lab, errors: result.errors, medicines, labSets, rxForms }));
     }
     // Photos chosen on the new-visit form are added once the visit exists.
     const photoError = ctx.files.some((f) => f.field === 'photos' && f.data.length > 0)
@@ -348,22 +358,78 @@ export function recordsRoutes(r: Router): void {
     const q = await quickDoctor(ctx);
     if (!q) return;
     const visit = await getQuickVisit(ctx.deps.db, q.user.id, uuidParam(ctx, 'id'));
-    sendHtml(ctx, 200, quickAddPage(ctx, q.doctor, visit, { medicines: await listDoctorMedicines(ctx.deps.db, q.user.id), notice: ok(ctx) }));
+    sendHtml(ctx, 200, quickAddPage(ctx, q.doctor, visit, { medicines: await listDoctorMedicines(ctx.deps.db, q.user.id), rxForms: await listRxForms(ctx.deps.db, q.user.id), notice: ok(ctx) }));
   });
 
   r.post('/dashboard/quick/:id', async (ctx) => {
     const q = await quickDoctor(ctx);
     if (!q) return;
     const id = uuidParam(ctx, 'id');
-    const rx = rxForm(ctx);
+    const rx = await rxFormWithTicks(ctx, q.user.id);
     const lab = await labForm(ctx, q.user.id);
     const result = await addQuickRecord(ctx.deps, q.user.id, q.user.actingAssistantId ?? q.user.id, id, { rx, lab, files: ctx.files }, ctx.ip);
     if ('encounterId' in result) return redirect(ctx, href(ctx, `/dashboard/quick/${id}`, { ok: 'quickSaved' }));
     const visit = await getQuickVisit(ctx.deps.db, q.user.id, id);
     sendHtml(ctx, 422, quickAddPage(ctx, q.doctor, visit, {
-      rx, lab, medicines: await listDoctorMedicines(ctx.deps.db, q.user.id),
+      rx, lab, medicines: await listDoctorMedicines(ctx.deps.db, q.user.id), rxForms: await listRxForms(ctx.deps.db, q.user.id),
       ...('problem' in result ? { problem: result.problem } : { error: result.error }),
     }));
+  });
+
+  // ---- Fixed prescription forms (set up once; ticked on each visit)
+  r.get('/dashboard/rx-forms', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    const doctor = await getOwnDoctor(ctx.deps.db, user.id);
+    sendHtml(ctx, 200, rxFormsListPage(ctx, doctor, await listRxForms(ctx.deps.db, user.id), ok(ctx)));
+  });
+
+  r.get('/dashboard/rx-forms/new', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    sendHtml(ctx, 200, rxFormEditPage(ctx, await getOwnDoctor(ctx.deps.db, user.id), {}));
+  });
+
+  const saveForm = async (ctx: Ctx, id?: string) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    const lines = rxForm(ctx).lines;
+    const name = formValue(ctx, 'name');
+    const photo = ctx.files.find((f) => f.field === 'photo' && f.data.length > 0);
+    const result = await saveRxForm(ctx.deps, user.id, { ...(id ? { id } : {}), name, lines, ...(photo ? { photo } : {}), removePhoto: formValue(ctx, 'removePhoto') === 'yes' }, ctx.ip);
+    if ('id' in result) return redirect(ctx, href(ctx, '/dashboard/rx-forms', { ok: 'rxFormSaved' }));
+    const doctor = await getOwnDoctor(ctx.deps.db, user.id);
+    const form = id ? await getRxForm(ctx.deps.db, user.id, id) : undefined;
+    sendHtml(ctx, 422, rxFormEditPage(ctx, doctor, { ...(form ? { form } : {}), name, lines, errors: result.errors, ...(result.line ? { line: result.line } : {}) }));
+  };
+  r.post('/dashboard/rx-forms', (ctx) => saveForm(ctx));
+
+  r.get('/dashboard/rx-forms/:id', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    const form = await getRxForm(ctx.deps.db, user.id, uuidParam(ctx, 'id'));
+    sendHtml(ctx, 200, rxFormEditPage(ctx, await getOwnDoctor(ctx.deps.db, user.id), { form }));
+  });
+
+  r.post('/dashboard/rx-forms/:id', (ctx) => saveForm(ctx, uuidParam(ctx, 'id')));
+
+  r.post('/dashboard/rx-forms/:id/remove', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    await removeRxForm(ctx.deps.db, user.id, uuidParam(ctx, 'id'), ctx.ip);
+    redirect(ctx, href(ctx, '/dashboard/rx-forms', { ok: 'rxFormRemoved' }));
+  });
+
+  // The photo of the paper form: the doctor, and his secretary when adding to a patient's record.
+  r.get('/dashboard/rx-forms/:id/photo', async (ctx) => {
+    const user = requireDoctor(ctx, 'schedule');
+    if (!user) return;
+    const photo = await readRxFormPhoto(ctx.deps, user.id, uuidParam(ctx, 'id'));
+    applyDocumentHeaders(ctx.res);
+    ctx.res.statusCode = 200;
+    ctx.res.setHeader('Content-Type', photo.mime);
+    ctx.res.setHeader('Content-Disposition', 'inline');
+    ctx.res.end(photo.data);
   });
 
   // ---- Photos of the patient's history written on paper (patient file)
@@ -430,7 +496,7 @@ export function recordsRoutes(r: Router): void {
     const d = await recordsDoctor(ctx);
     if (!d) return;
     const id = uuidParam(ctx, 'id');
-    const rx = rxForm(ctx);
+    const rx = await rxFormWithTicks(ctx, d.user.id);
     const problem = await addPrescription(ctx.deps, d.user.id, id, rx, ctx.ip);
     if (problem) return renderVisit(ctx, d, id, { rx, rxError: problem }, 422);
     redirect(ctx, href(ctx, `/dashboard/visits/${id}`, { ok: 'rxIssued' }));

@@ -26,7 +26,7 @@ import type { ClinicForBooking, FollowUpSource } from '../../services/clinicBook
 import type { Slot } from '../../domain/availability.js';
 import { planChoices } from './forDoctors.js';
 
-export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan' | 'quick';
+export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan' | 'quick' | 'rxforms';
 
 /** The day row shows a few days before the chosen one and the rest after it (two weeks in all). */
 export const DAY_STRIP_BEFORE = 3;
@@ -84,13 +84,13 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
         { key: 'team', path: '/dashboard/team', label: 'team.title' },
         { key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' },
       ];
-  const inProfile = section === 'profile' || section === 'clinics' || section === 'hours' || section === 'plan' || (profileOnly && section === 'team');
+  const inProfile = section === 'profile' || section === 'clinics' || section === 'hours' || section === 'plan' || section === 'rxforms' || (profileOnly && section === 'team');
   const profileTabs: { key: Section; path: string; label: MessageKey }[] = [
     { key: 'profile', path: '/dashboard/profile', label: 'dash.tab.details' },
     { key: 'clinics', path: '/dashboard/clinics', label: 'dash.nav.clinics' },
     { key: 'hours', path: '/dashboard/hours', label: 'dash.nav.hours' },
     ...(profileOnly ? [{ key: 'team' as const, path: '/dashboard/team', label: 'plan.secretaryTab' as const }] : []),
-    ...(staff ? [] : [{ key: 'plan' as const, path: '/dashboard/plan', label: 'plan.tab' as const }]),
+    ...(staff ? [] : [{ key: 'rxforms' as const, path: '/dashboard/rx-forms', label: 'rxf.tab' as const }, { key: 'plan' as const, path: '/dashboard/plan', label: 'plan.tab' as const }]),
   ];
   const status = doctor.verification_status;
   const banner =

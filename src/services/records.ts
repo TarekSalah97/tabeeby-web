@@ -399,9 +399,9 @@ const MAX_LAB_ITEMS = 60;
 const blankLine = (l: RxLineInput) => !l.medicine.trim() && !l.dose.trim() && !l.duration.trim() && !l.instructions.trim();
 
 /** Blank lines are ignored (the form always offers a few). Returns null lines when nothing was prescribed. */
-export function validateRx(input: RxInput): { lines: RxLine[]; notes: string | null } | OrderProblem {
+export function validateRx(input: RxInput, maxLines = MAX_RX_LINES): { lines: RxLine[]; notes: string | null } | OrderProblem {
   const used = input.lines.filter((l) => !blankLine(l));
-  if (used.length > MAX_RX_LINES) return { key: 'rx.err.tooMany' };
+  if (used.length > maxLines) return { key: 'rx.err.tooMany' };
   const lines: RxLine[] = [];
   for (const [i, l] of used.entries()) {
     const form = oneOf(MEDICINE_FORMS, l.form);

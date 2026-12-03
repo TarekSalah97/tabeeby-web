@@ -75,7 +75,7 @@ export function requireDoctor(ctx: Ctx, area: DoctorArea = 'doctor'): SessionUse
 }
 
 /** Dashboard pages a profile-only doctor keeps: the profile (clinics, hours, secretary, plan) and Tabeeby visits. */
-const PROFILE_PLAN_PATHS = ['/dashboard/profile', '/dashboard/clinics', '/dashboard/services/', '/dashboard/hours', '/dashboard/day-off', '/dashboard/photo', '/dashboard/team', '/dashboard/plan', '/dashboard/quick'];
+const PROFILE_PLAN_PATHS = ['/dashboard/profile', '/dashboard/clinics', '/dashboard/services/', '/dashboard/hours', '/dashboard/day-off', '/dashboard/photo', '/dashboard/team', '/dashboard/plan', '/dashboard/quick', '/dashboard/rx-forms'];
 export function profilePlanAllows(path: string): boolean {
   return PROFILE_PLAN_PATHS.some((p) => path === p || path.startsWith(p.endsWith('/') ? p : `${p}/`));
 }

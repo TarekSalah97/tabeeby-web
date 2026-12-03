@@ -25,6 +25,7 @@ import { formatEgyptMobile, maskEgyptMobile } from '../../domain/phone.js';
 import { shell } from './dashboard.js';
 import { QUICK_WINDOW_DAYS, type QuickVisit, type QuickVisitDetail } from '../../services/quickRecord.js';
 import type { HistoryPhoto } from '../../services/historyPhotos.js';
+import { MAX_FORM_ITEMS, MAX_FORMS, type RxForm } from '../../services/rxForms.js';
 
 type Notice = { kind: 'success' | 'error'; key: MessageKey };
 
@@ -364,15 +365,15 @@ export interface LabFormValues {
 const emptyLine = () => ({ medicine: '', form: '', dose: '', frequency: '', timing: '', duration: '', instructions: '' });
 
 /** Medicine lines. A few blank lines are always offered; JavaScript can add more. */
-function rxFields(ctx: Ctx, v: RxFormValues | undefined, problem: OrderProblem | undefined, minLines = 2): SafeHtml {
+function rxFields(ctx: Ctx, v: RxFormValues | undefined, problem: OrderProblem | undefined, minLines = 2, maxLines = MAX_RX_LINES, withNotes = true): SafeHtml {
   const lines = [...(v?.lines ?? [])].filter((l) => Object.values(l).some((x) => x.trim()));
   while (lines.length < minLines) lines.push(emptyLine());
-  if (lines.length < MAX_RX_LINES && v) lines.push(emptyLine());
+  if (lines.length < maxLines && v) lines.push(emptyLine());
   const opts = (prefix: string, list: readonly string[], value: string, blank: string) =>
     html`<option value=""${attrIf(value === '', 'selected')}>${blank}</option>${list.map((x) => html`<option value="${x}"${attrIf(x === value, 'selected')}>${ctx.t.dynamic(`${prefix}.${x}`)}</option>`)}`;
   return html`<div class="stack" data-rx>
     ${orderProblem(ctx, problem)}
-    <ol class="rx-lines" data-rx-lines>${lines.slice(0, MAX_RX_LINES).map(
+    <ol class="rx-lines" data-rx-lines>${lines.slice(0, maxLines).map(
       (l) => html`<li class="rx-line" data-rx-line>
         <label class="rx-medicine"><span>${ctx.t('rx.medicine')}</span>
           <input name="rx_medicine" value="${l.medicine}" list="medicine-list" maxlength="160" autocomplete="off" placeholder="${ctx.t('rx.medicinePlaceholder')}" data-medicine></label>
@@ -384,9 +385,78 @@ function rxFields(ctx: Ctx, v: RxFormValues | undefined, problem: OrderProblem |
         <label class="rx-instructions"><span>${ctx.t('rx.instructions')}</span><input name="rx_instructions" value="${l.instructions}" maxlength="200" placeholder="${ctx.t('rx.instructionsPlaceholder')}"></label>
       </li>`,
     )}</ol>
-    <div><button type="button" class="btn btn-outline btn-sm" data-rx-add data-max="${MAX_RX_LINES}" hidden>${ctx.t('rx.addLine')}</button></div>
-    ${textArea(ctx, { name: 'rx_notes', label: ctx.t('rx.notes'), value: v?.notes, rows: 2, maxlength: 500, hint: ctx.t('rx.notesHint'), idPrefix: 'rx-' })}
+    <div><button type="button" class="btn btn-outline btn-sm" data-rx-add data-max="${maxLines}" hidden>${ctx.t('rx.addLine')}</button></div>
+    ${withNotes ? textArea(ctx, { name: 'rx_notes', label: ctx.t('rx.notes'), value: v?.notes, rows: 2, maxlength: 500, hint: ctx.t('rx.notesHint'), idPrefix: 'rx-' }) : ''}
   </div>`;
+}
+
+/**
+ * The doctor's fixed prescription forms as tick lists (first one open). Ticked medicines are added
+ * to the prescription on the server, before the typed lines.
+ */
+function rxFormsPicker(ctx: Ctx, forms: RxForm[] | undefined): SafeHtml {
+  const manage = isSecretary(ctx) ? '' : html`<a href="${href(ctx, '/dashboard/rx-forms')}">${ctx.t(forms?.length ? 'rxf.manage' : 'rxf.setup')}</a>`;
+  if (!forms?.length) return manage ? html`<p class="hint">${ctx.t('rxf.setupLead')} ${manage}</p>` : html``;
+  return html`<div class="stack-sm rxf-picker" data-testid="rx-forms">
+    ${forms.map((f, i) => html`<details class="rxf"${attrIf(i === 0, 'open')}>
+      <summary><strong>${f.name}</strong> <span class="small muted">${ctx.t('rxf.count', { n: formatNumber(f.items.length, ctx.locale) })}</span></summary>
+      ${f.has_photo ? html`<p class="small"><a href="${href(ctx, `/dashboard/rx-forms/${f.id}/photo`)}" target="_blank" rel="noopener">${ctx.t('rxf.seePaper')}</a></p>` : ''}
+      <div class="rxf-items">${f.items.map((it) => html`<label class="check rxf-item"><input type="checkbox" name="rxform_item" value="${it.id}">
+        <span><strong><bdi>${it.medicine}</bdi></strong>${rxFormLabel(ctx, it.form)}${rxLineText(ctx, it) ? html`<span class="small muted rxf-dose">${rxLineText(ctx, it)}</span>` : ''}</span></label>`)}</div>
+    </details>`)}
+    <p class="hint">${ctx.t('rxf.tickHint')} ${manage}</p>
+  </div>`;
+}
+
+/** Prescription forms: the doctor's fixed forms, each typed once (optionally with a photo of the paper). */
+export function rxFormsListPage(ctx: Ctx, doctor: OwnDoctor, forms: RxForm[], notice?: Notice): SafeHtml {
+  const content = html`
+    <div class="row-between"><div class="stack-sm"><h1>${ctx.t('rxf.title')}</h1><p class="muted">${ctx.t('rxf.lead')}</p></div>
+      ${forms.length < MAX_FORMS ? html`<a class="btn btn-primary" href="${href(ctx, '/dashboard/rx-forms/new')}">${icon.plus}${ctx.t('rxf.new')}</a>` : ''}</div>
+    ${forms.length
+      ? html`<ul class="stack-sm">${forms.map((f) => html`<li class="panel row-between">
+          <span class="stack-sm"><strong>${f.name}</strong><span class="small muted">${ctx.t('rxf.count', { n: formatNumber(f.items.length, ctx.locale) })}${f.has_photo ? ` · ${ctx.t('rxf.hasPhoto')}` : ''}</span></span>
+          <a class="btn btn-outline" href="${href(ctx, `/dashboard/rx-forms/${f.id}`)}">${ctx.t('rxf.edit')}</a></li>`)}</ul>`
+      : html`<div class="panel"><p class="muted">${ctx.t('rxf.none')}</p></div>`}`;
+  return shell(ctx, doctor, 'rxforms', content, notice);
+}
+
+/** Create or edit one form: name, photo of the paper (shown beside), and its medicines. */
+export function rxFormEditPage(
+  ctx: Ctx, doctor: OwnDoctor,
+  o: { form?: RxForm; name?: string; lines?: RxFormValues['lines']; errors?: Record<string, MessageKey>; line?: number; notice?: Notice },
+): SafeHtml {
+  const f = o.form;
+  const lines = o.lines ?? f?.items.map((i) => ({ medicine: i.medicine, form: i.form ?? '', dose: i.dose ?? '', frequency: i.frequency ?? '', timing: i.timing ?? '', duration: i.duration ?? '', instructions: i.instructions ?? '' })) ?? [];
+  const action = f ? `/dashboard/rx-forms/${f.id}` : '/dashboard/rx-forms';
+  const linesProblem = o.errors?.['lines'] ? ({ key: o.errors['lines'], ...(o.line ? { line: o.line } : {}) } as OrderProblem) : undefined;
+  const content = html`
+    <a href="${href(ctx, '/dashboard/rx-forms')}">← ${ctx.t('rxf.title')}</a>
+    <h1>${f ? f.name : ctx.t('rxf.new')}</h1>
+    ${errorSummary(ctx, o.errors ?? {})}
+    <form method="post" action="${href(ctx, action)}" enctype="multipart/form-data" class="rxf-edit" novalidate>
+      ${csrfField(ctx)}
+      <aside class="panel stack rxf-paper">
+        <h2 class="h3">${ctx.t('rxf.paper')}</h2>
+        ${f?.has_photo
+          ? html`<a href="${href(ctx, `/dashboard/rx-forms/${f.id}/photo`)}" target="_blank" rel="noopener"><img class="rxf-paper-img" src="${href(ctx, `/dashboard/rx-forms/${f.id}/photo`)}" alt="${ctx.t('rxf.paperAlt', { name: f.name })}"></a>
+            <label class="check"><input type="checkbox" name="removePhoto" value="yes"><span>${ctx.t('rxf.removePhoto')}</span></label>`
+          : html`<p class="hint">${ctx.t('rxf.paperLead')}</p>`}
+        <div class="field"><label for="rxf-photo">${ctx.t(f?.has_photo ? 'rxf.replacePhoto' : 'rxf.addPhoto')}</label>
+          <input id="rxf-photo" type="file" name="photo" accept="image/jpeg,image/png" data-shrink>
+          ${o.errors?.['photo'] ? html`<p class="field-error" role="alert">${ctx.t(o.errors['photo'])}</p>` : ''}</div>
+      </aside>
+      <div class="stack-lg">
+        ${input(ctx, { name: 'name', label: ctx.t('rxf.name'), value: o.name ?? f?.name ?? '', maxlength: 80, required: true, hint: ctx.t('rxf.nameHint'), ...(o.errors ? { errors: o.errors } : {}) })}
+        <section class="panel stack"><h2>${ctx.t('rxf.medicines')}</h2><p class="hint">${ctx.t('rxf.medicinesLead')}</p>
+          ${rxFields(ctx, { lines, notes: '' }, linesProblem, 6, MAX_FORM_ITEMS, false)}</section>
+        <div class="row-wrap"><button class="btn btn-primary btn-lg" type="submit">${ctx.t('rxf.save')}</button>
+          <a class="btn btn-ghost" href="${href(ctx, '/dashboard/rx-forms')}">${ctx.t('common.cancel')}</a></div>
+      </div>
+    </form>
+    ${f ? html`<form method="post" action="${href(ctx, `/dashboard/rx-forms/${f.id}/remove`)}">${csrfField(ctx)}
+        <button class="btn btn-ghost danger" type="submit" data-confirm="${ctx.t('rxf.removeConfirm')}">${ctx.t('rxf.remove')}</button></form>` : ''}`;
+  return shell(ctx, doctor, 'rxforms', content, o.notice);
 }
 
 function medicineList(medicines: { name: string; form: string }[]): SafeHtml {
@@ -495,7 +565,7 @@ export function newVisitPage(
   ctx: Ctx,
   doctor: OwnDoctor,
   r: PatientRecord,
-  o: { appointmentId: string | null; notes?: Partial<NotesValues>; rx?: RxFormValues; lab?: LabFormValues; errors?: VisitErrors; medicines: { name: string; form: string }[]; notice?: MessageKey; labSets?: DoctorLabSet[] },
+  o: { appointmentId: string | null; notes?: Partial<NotesValues>; rx?: RxFormValues; lab?: LabFormValues; errors?: VisitErrors; medicines: { name: string; form: string }[]; notice?: MessageKey; labSets?: DoctorLabSet[]; rxForms?: RxForm[] },
 ): SafeHtml {
   const content = html`
     <a href="${href(ctx, `/dashboard/patients/${r.id}`)}">← ${r.full_name}</a>
@@ -509,7 +579,7 @@ export function newVisitPage(
       ${o.errors && (o.errors.fields || o.errors.rx || o.errors.lab) ? alert('error', ctx.t('visit.err.nothingSaved')) : ''}
       <section class="panel stack"><h2>${ctx.t('visit.notes')}</h2>${notesFields(ctx, o.notes ?? {}, o.errors?.fields, '', r.id)}
         ${photoPickers(ctx, 'new')}</section>
-      <section class="panel stack"><h2>${ctx.t('rx.title')}</h2><p class="hint">${ctx.t('rx.lead')}</p>${rxFields(ctx, o.rx, o.errors?.rx)}</section>
+      <section class="panel stack"><h2>${ctx.t('rx.title')}</h2><p class="hint">${ctx.t('rx.lead')}</p>${rxFormsPicker(ctx, o.rxForms)}${rxFields(ctx, o.rx, o.errors?.rx)}</section>
       <section class="panel stack"><h2>${ctx.t('lab.title')}</h2><p class="hint">${ctx.t('lab.lead')}</p>${labFields(ctx, o.lab, o.errors?.lab, o.labSets)}</section>
       <div class="row-wrap"><button class="btn btn-primary btn-lg" type="submit">${ctx.t('visit.save')}</button>
         <button class="btn btn-outline btn-lg" type="submit" name="after" value="print">${ctx.t('visit.saveAndPrint')}</button>
@@ -567,6 +637,7 @@ export function visitPage(
     lab?: LabFormValues;
     labError?: OrderProblem;
     labSets?: DoctorLabSet[];
+    rxForms?: RxForm[];
     notice?: Notice;
     error?: MessageKey;
     photos?: VisitPhoto[];
@@ -630,7 +701,7 @@ export function visitPage(
         </article>`) : html`<p class="muted">${ctx.t('rx.none')}</p>`}
       <details${attrIf(!!o.rxError, 'open')}><summary class="btn btn-primary btn-sm">${ctx.t('rx.add')}</summary>
         <form method="post" action="${href(ctx, `/dashboard/visits/${v.id}/prescriptions`)}" class="stack" novalidate>${csrfField(ctx)}
-          ${rxFields(ctx, o.rx, o.rxError)}
+          ${rxFormsPicker(ctx, o.rxForms)}${rxFields(ctx, o.rx, o.rxError)}
           <div><button class="btn btn-primary" type="submit">${ctx.t('rx.issue')}</button></div></form>
       </details>
     </section>
@@ -809,7 +880,7 @@ export function quickAddPage(
   ctx: Ctx,
   doctor: OwnDoctor,
   q: QuickVisitDetail,
-  o: { rx?: RxFormValues; lab?: LabFormValues; problem?: OrderProblem; error?: MessageKey; medicines: { name: string; form: string }[]; notice?: { kind: 'success' | 'error'; key: MessageKey } },
+  o: { rx?: RxFormValues; lab?: LabFormValues; problem?: OrderProblem; error?: MessageKey; medicines: { name: string; form: string }[]; rxForms?: RxForm[]; notice?: { kind: 'success' | 'error'; key: MessageKey } },
 ): SafeHtml {
   const tz = ctx.deps.cfg.TIME_ZONE;
   const v = q.visit;
@@ -835,7 +906,7 @@ export function quickAddPage(
       ${csrfField(ctx)}
       <section class="panel stack"><h2>${ctx.t('quick.photosTitle')}</h2><p class="hint">${ctx.t('quick.photosLead')}</p>
         ${photoPickers(ctx, 'quick', 'quick.photosHint')}</section>
-      <section class="panel stack"><h2>${ctx.t('rx.title')}</h2><p class="hint">${ctx.t('quick.rxLead')}</p>${rxFields(ctx, o.rx, o.problem?.key.startsWith('rx.') ? o.problem : undefined, 1)}</section>
+      <section class="panel stack"><h2>${ctx.t('rx.title')}</h2><p class="hint">${ctx.t('quick.rxLead')}</p>${rxFormsPicker(ctx, o.rxForms)}${rxFields(ctx, o.rx, o.problem?.key.startsWith('rx.') ? o.problem : undefined, 1)}</section>
       <section class="panel stack"><h2>${ctx.t('lab.title')}</h2>${labFields(ctx, o.lab, o.problem && !o.problem.key.startsWith('rx.') ? o.problem : undefined)}</section>
       <div class="row-wrap"><button class="btn btn-primary btn-lg" type="submit">${ctx.t('quick.save')}</button>
         <a class="btn btn-ghost" href="${href(ctx, '/dashboard/quick')}">${ctx.t('common.cancel')}</a></div>

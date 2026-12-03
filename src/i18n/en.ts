@@ -2152,4 +2152,10 @@ export const en = {
   'rxf.manage': "Edit your forms",
   'rxf.setup': "Set up your printed forms",
   'rxf.setupLead': "Do you tick medicines from a printed form?",
+  'visit.paperNotes': "Visit notes (photo)",
+  'visit.paperNotesLead': "Take a photo of what you wrote on paper for this visit. It is kept in the patient’s file, only for you.",
+  'visit.paperPhotoHint': "JPG or PNG, up to {n} photos.",
+  'visit.typeInstead': "Or type the notes instead",
+  'visit.allPhotos': "All photos of this visit",
+  'visit.paperNotesLabel': "Notes on paper ({n} photo(s))",
 } as const;

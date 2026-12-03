@@ -336,7 +336,7 @@ export function recordPage(
         ? html`<ol class="visit-timeline">${visits.map(
             (v) => html`<li><a class="record-row" href="${href(ctx, `/dashboard/visits/${v.id}`)}">
               <span class="stack-sm"><strong>${formatDate(v.visit_at, ctx.locale, tz)}</strong>
-                ${v.chief_complaint ? html`<span>${v.chief_complaint}</span>` : ''}
+                ${v.chief_complaint ? html`<span>${v.chief_complaint}</span>` : v.photos ? html`<span class="muted">${ctx.t('visit.paperNotesLabel', { n: formatNumber(v.photos, ctx.locale) })}</span>` : ''}
                 ${v.diagnosis ? html`<span class="muted">${ctx.t('visit.diagnosis')}: ${v.diagnosis}</span>` : ''}</span>
               <span class="row-wrap record-row-end">
                 ${v.clinic_name ? html`<span class="muted">${v.clinic_name}</span>` : ''}
@@ -577,8 +577,14 @@ export function newVisitPage(
       ${o.appointmentId ? html`<input type="hidden" name="appointment" value="${o.appointmentId}">` : ''}
       ${o.errors?.general ? alert('error', ctx.t(o.errors.general)) : ''}
       ${o.errors && (o.errors.fields || o.errors.rx || o.errors.lab) ? alert('error', ctx.t('visit.err.nothingSaved')) : ''}
-      <section class="panel stack"><h2>${ctx.t('visit.notes')}</h2>${notesFields(ctx, o.notes ?? {}, o.errors?.fields, '', r.id)}
-        ${photoPickers(ctx, 'new')}</section>
+      ${doctor.paper_history
+        ? html`<section class="panel stack"><h2>${ctx.t('visit.paperNotes')}</h2><p class="hint">${ctx.t('visit.paperNotesLead')}</p>
+            ${photoPickers(ctx, 'new', 'visit.paperPhotoHint')}
+            <details class="stack"${attrIf(!!o.errors?.fields || Object.values(o.notes ?? {}).some((x) => !!x), 'open')}>
+              <summary class="btn btn-outline btn-sm">${ctx.t('visit.typeInstead')}</summary>
+              ${notesFields(ctx, o.notes ?? {}, o.errors?.fields, '', r.id)}</details></section>`
+        : html`<section class="panel stack"><h2>${ctx.t('visit.notes')}</h2>${notesFields(ctx, o.notes ?? {}, o.errors?.fields, '', r.id)}
+            ${photoPickers(ctx, 'new')}</section>`}
       <section class="panel stack"><h2>${ctx.t('rx.title')}</h2><p class="hint">${ctx.t('rx.lead')}</p>${rxFormsPicker(ctx, o.rxForms)}${rxFields(ctx, o.rx, o.errors?.rx)}</section>
       <section class="panel stack"><h2>${ctx.t('lab.title')}</h2><p class="hint">${ctx.t('lab.lead')}</p>${labFields(ctx, o.lab, o.errors?.lab, o.labSets)}</section>
       <div class="row-wrap"><button class="btn btn-primary btn-lg" type="submit">${ctx.t('visit.save')}</button>
@@ -646,6 +652,9 @@ export function visitPage(
   },
 ): SafeHtml {
   const tz = ctx.deps.cfg.TIME_ZONE;
+  // Doctors who write on paper see the photo of the visit's notes first.
+  const paper = doctor.paper_history;
+  const hasTyped = [v.chief_complaint, v.history, v.examination, v.diagnosis, v.plan].some((x) => !!x);
   const notes: Partial<NotesValues> = o.notesValues ?? { complaint: v.chief_complaint ?? '', history: v.history ?? '', examination: v.examination ?? '', diagnosis: v.diagnosis ?? '', plan: v.plan ?? '' };
   const noteRow = (label: MessageKey, value: string | null) => html`<div><dt>${ctx.t(label)}</dt><dd>${multiline(value)}</dd></div>`;
   const content = html`
@@ -655,16 +664,23 @@ export function visitPage(
     ${o.error ? alert('error', ctx.t(o.error)) : ''}
     ${r.allergies ? alert('warning', html`<span class="prose">${r.allergies}</span>`, ctx.t('records.allergies')) : ''}
     <section class="panel stack">
-      <h2>${ctx.t('visit.notes')}</h2>
-      <dl class="summary">
+      <h2>${ctx.t(paper ? 'visit.paperNotes' : 'visit.notes')}</h2>
+      ${paper && o.photos?.length
+        ? html`<figure class="hist-main"><a href="${href(ctx, `/dashboard/visit-photos/${o.photos[0]!.id}`)}" target="_blank" rel="noopener" aria-label="${ctx.t('hist.openFull')}">
+            <img src="${href(ctx, `/dashboard/visit-photos/${o.photos[0]!.id}`)}" alt="${ctx.t('vphoto.alt', { date: formatDateTime(o.photos[0]!.created_at, ctx.locale, tz) })}"></a>
+            <figcaption class="small muted">${ctx.t('hist.zoomHint')}</figcaption></figure>`
+        : ''}
+      ${!paper || hasTyped
+        ? html`<dl class="summary">
         ${noteRow('visit.complaint', v.chief_complaint)}
         ${noteRow('visit.historyField', v.history)}
         ${noteRow('visit.examination', v.examination)}
         ${noteRow('visit.diagnosis', v.diagnosis)}
         ${noteRow('visit.plan', v.plan)}
-      </dl>
+      </dl>`
+        : ''}
       <div class="stack-sm" id="photos">
-        <h3 class="h4">${ctx.t('vphoto.title')}</h3>
+        <h3 class="h4">${ctx.t(paper ? 'visit.allPhotos' : 'vphoto.title')}</h3>
         ${o.photos?.length
           ? html`<div class="photo-grid">${o.photos.map((p) => html`<figure class="visit-photo">
               <a href="${href(ctx, `/dashboard/visit-photos/${p.id}`)}" target="_blank" rel="noopener"><img src="${href(ctx, `/dashboard/visit-photos/${p.id}`)}" alt="${ctx.t('vphoto.alt', { date: formatDateTime(p.created_at, ctx.locale, tz) })}" loading="lazy"></a>

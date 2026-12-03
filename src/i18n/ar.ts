@@ -2155,4 +2155,10 @@ export const ar: Record<keyof typeof en, string> = {
   'rxf.manage': "عدّل روشتاتك الجاهزة",
   'rxf.setup': "جهّز روشتاتك المطبوعة",
   'rxf.setupLead': "بتعلّم على أدوية من روشتة مطبوعة؟",
+  'visit.paperNotes': "ملاحظات الزيارة (صورة)",
+  'visit.paperNotesLead': "صوّر اللي كتبته على الورق في الزيارة دي. بتتحفظ في ملف المريض، ليك إنت بس.",
+  'visit.paperPhotoHint': "JPG أو PNG، لحد {n} صور.",
+  'visit.typeInstead': "أو اكتب الملاحظات بدل الصورة",
+  'visit.allPhotos': "كل صور الزيارة دي",
+  'visit.paperNotesLabel': "ملاحظات على الورق ({n} صورة)",
 };

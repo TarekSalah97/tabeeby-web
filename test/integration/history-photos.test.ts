@@ -72,3 +72,37 @@ test('paper history: with the setting off, photos still show, below the typed de
   assert.equal(bad.status, 303);
   assert.match(bad.location ?? '', /error=vphoto\.invalid/);
 });
+
+test('paper doctors: the visit notes are a photo (typing optional); a photo-only visit saves and shows the photo first', async () => {
+  const { c, rec, d } = await doctorWithFile();
+  await h.db.query('update doctors set paper_history = true where user_id = $1', [d.id]);
+  const page = await c.get(`/en/dashboard/patients/${rec}/visits/new`);
+  assert.match(page.body, /Visit notes \(photo\)/);
+  assert.match(page.body, /Or type the notes instead/);
+  // A non-photo stops the save; nothing is written.
+  const bad = new FormData();
+  bad.append('photos', new Blob([new TextEncoder().encode('nope')], { type: 'image/jpeg' }), 'x.jpg');
+  const refused = await c.postMultipart(`/en/dashboard/patients/${rec}/visits`, bad);
+  assert.equal(refused.status, 422);
+  assert.equal((await h.db.query('select 1 from encounters where record_id = $1', [rec])).rowCount, 0);
+  // A photo alone is enough.
+  await c.get(`/en/dashboard/patients/${rec}/visits/new`);
+  const form = new FormData();
+  form.append('photos', new Blob([new Uint8Array(jpegWithGps())], { type: 'image/jpeg' }), 'notes.jpg');
+  const saved = await c.postMultipart(`/en/dashboard/patients/${rec}/visits`, form);
+  assert.equal(saved.status, 303, saved.body.slice(0, 300));
+  const visit = await c.get(saved.location!);
+  assert.match(visit.body, /Visit notes \(photo\)/);
+  assert.match(visit.body, /<figure class="hist-main"><a href="\/en\/dashboard\/visit-photos\//);
+  assert.doesNotMatch(visit.body, /<dt>Chief complaint<\/dt>/, 'no empty typed rows');
+  assert.match((await c.get(`/en/dashboard/patients/${rec}`)).body, /Notes on paper \(1 photo\(s\)\)/);
+});
+
+test('doctors who type: the form is unchanged and an empty visit is still refused', async () => {
+  const { c, rec } = await doctorWithFile();
+  const page = await c.get(`/en/dashboard/patients/${rec}/visits/new`);
+  assert.doesNotMatch(page.body, /Visit notes \(photo\)/);
+  const empty = await c.post(`/en/dashboard/patients/${rec}/visits`, { complaint: '' });
+  assert.equal(empty.status, 422);
+  assert.match(empty.body, /Nothing to save yet/);
+});

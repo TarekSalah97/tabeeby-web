@@ -1,4 +1,4 @@
-import { addVisitPhotos, listVisitPhotos, readVisitPhoto, removeVisitPhoto } from '../services/visitPhotos.js';
+import { addVisitPhotos, checkVisitPhotos, listVisitPhotos, readVisitPhoto, removeVisitPhoto } from '../services/visitPhotos.js';
 import { applyDocumentHeaders } from '../http/security.js';
 import type { Router } from '../http/router.js';
 import type { Ctx } from '../http/context.js';
@@ -300,7 +300,10 @@ export function recordsRoutes(r: Router): void {
     const notes = notesForm(ctx);
     const rx = await rxFormWithTicks(ctx, d.user.id);
     const lab = await labForm(ctx, d.user.id);
-    const result = await createVisit(ctx.deps, d.user.id, id, { notes, appointmentId, rx, lab }, ctx.ip);
+    const hasPhotos = ctx.files.some((f) => f.field === 'photos' && f.data.length > 0);
+    // A bad photo stops the save before anything is written (so no empty visit is left behind).
+    const badPhoto = hasPhotos ? checkVisitPhotos(ctx.files, ctx.deps.cfg.MAX_UPLOAD_BYTES) : null;
+    const result = badPhoto ? { errors: { general: badPhoto } } : await createVisit(ctx.deps, d.user.id, id, { notes, appointmentId, rx, lab, hasPhotos }, ctx.ip);
     if ('errors' in result) {
       const [record, medicines, labSets, rxForms] = await Promise.all([getRecord(ctx.deps.db, d.user.id, id), listDoctorMedicines(ctx.deps.db, d.user.id), listLabSets(ctx.deps.db, d.user.id), listRxForms(ctx.deps.db, d.user.id)]);
       return sendHtml(ctx, 422, newVisitPage(ctx, d.doctor, record, { appointmentId, notes, rx, lab, errors: result.errors, medicines, labSets, rxForms }));

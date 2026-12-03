@@ -499,7 +499,8 @@ export async function createVisit(
   deps: Deps,
   doctorId: string,
   recordId: string,
-  input: { notes: VisitNotesInput; appointmentId: string | null; rx: RxInput; lab: LabInput },
+  /** hasPhotos: photos of paper notes come with this visit (added once it exists), so it isn't empty. */
+  input: { notes: VisitNotesInput; appointmentId: string | null; rx: RxInput; lab: LabInput; hasPhotos?: boolean },
   ip: string,
 ): Promise<{ id: string } | { errors: VisitErrors }> {
   const { errors: fieldErrors, notes } = cleanNotes(input.notes);
@@ -511,7 +512,7 @@ export async function createVisit(
   if (isProblem(lab)) errors.lab = lab;
   if (errors.fields || errors.rx || errors.lab || isProblem(rx) || isProblem(lab)) return { errors };
   // Any part is enough (a diagnosis alone, a prescription alone…), but not a completely empty visit.
-  if (!Object.values(notes).some(Boolean) && !rx.lines.length && !lab.items.length) return { errors: { general: 'visit.err.empty' } };
+  if (!Object.values(notes).some(Boolean) && !rx.lines.length && !lab.items.length && !input.hasPhotos) return { errors: { general: 'visit.err.empty' } };
   return deps.db.transaction(async (tx) => {
     const rec = await tx.query<{ patient_user_id: string | null }>('select patient_user_id from patient_records where id = $1 and doctor_id = $2', [recordId, doctorId]);
     if (!rec.rows[0]) throw notFound();
@@ -687,13 +688,16 @@ export interface VisitSummary {
   clinic_name: string | null;
   prescriptions: number;
   lab_orders: number;
+  /** Photos of the visit's notes (paper). */
+  photos: number;
 }
 
 export async function listVisits(db: Queryable, doctorId: string, recordId: string): Promise<VisitSummary[]> {
   const { rows } = await db.query<VisitSummary>(
     `select e.id, e.visit_at, e.chief_complaint, e.diagnosis, c.name as clinic_name,
             (select count(*)::int from prescriptions p where p.encounter_id = e.id and p.status = 'active') as prescriptions,
-            (select count(*)::int from lab_orders l where l.encounter_id = e.id and l.status = 'active') as lab_orders
+            (select count(*)::int from lab_orders l where l.encounter_id = e.id and l.status = 'active') as lab_orders,
+            (select count(*)::int from encounter_photos f where f.encounter_id = e.id and f.removed_at is null and not f.shared_with_patient) as photos
        from encounters e left join clinics c on c.id = e.clinic_id
       where e.record_id = $1 and e.doctor_id = $2
       order by e.visit_at desc`,

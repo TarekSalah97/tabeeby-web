@@ -16,6 +16,18 @@ export interface VisitPhoto {
   created_at: Date;
 }
 
+/** Checks chosen photos without saving anything (count, size, JPG/PNG by content). */
+export function checkVisitPhotos(files: UploadedFile[], maxBytes: number): MessageKey | null {
+  const photos = files.filter((f) => f.field === 'photos' && f.data.length > 0);
+  if (photos.length > PHOTOS_PER_UPLOAD) return 'vphoto.tooMany';
+  for (const file of photos) {
+    if (file.data.length > maxBytes) return 'vphoto.tooLarge';
+    const t = sniffDocumentType(file.data);
+    if (!t || t.mime === 'application/pdf') return 'vphoto.invalid';
+  }
+  return null;
+}
+
 /**
  * Adds photos to one of the doctor's own visits. Only JPG/PNG (checked by content). All or none:
  * a bad file stops the whole upload so the doctor sees which problem to fix.

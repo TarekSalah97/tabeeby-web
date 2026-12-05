@@ -279,7 +279,7 @@ export const ar: Record<keyof typeof en, string> = {
   'join.experience': 'الخبرة',
   'join.experienceHint': 'أضف الوظائف التي عملت بها. نحسب سنوات خبرتك منها — الفترات المتداخلة تُحسب مرة واحدة. يمكنك الإضافة لاحقًا.',
   'join.position': 'الوظيفة',
-  'join.workplace': 'جهة العمل',
+  'join.workplace': "جهة العمل (اختياري)",
   'join.from': 'من',
   'join.to': 'إلى',
   'join.toHint': 'اتركه فارغًا إذا كانت وظيفتك الحالية',
@@ -289,7 +289,7 @@ export const ar: Record<keyof typeof en, string> = {
   'join.emailTaken': 'يوجد حساب بهذا البريد الإلكتروني بالفعل.',
   'join.gradYearInvalid': 'أدخل سنة تخرج صحيحة.',
   'join.specialtyInvalid': 'اختر تخصصك.',
-  'join.positionIncomplete': 'أكمل الوظيفة وجهة العمل وشهر البداية، أو اترك الصف كله فارغًا.',
+  'join.positionIncomplete': "اكتب الوظيفة وسنة البداية (جهة العمل اختيارية)، أو اترك الصف كله فاضي.",
 
   'experience.invalidMonth': 'أدخل السنة، مثال: 2019.',
   'join.yearPlaceholder': 'السنة، مثال: 2019',

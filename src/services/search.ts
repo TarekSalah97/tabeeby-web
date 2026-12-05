@@ -166,7 +166,7 @@ export interface PublicProfile extends DoctorCard {
   graduationYear: number | null;
   languages: string[];
   insurerIds: number[];
-  positions: { title: string; workplace: string; start: string; end: string | null }[];
+  positions: { title: string; workplace: string | null; start: string; end: string | null }[];
   rules: { clinicId: string; weekday: number; start: string; end: string }[];
 }
 

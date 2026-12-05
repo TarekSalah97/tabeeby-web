@@ -65,7 +65,7 @@ export function adminDoctorPage(ctx: Ctx, ref: ReferenceData, d: ReviewDetail, e
     </section>`
       : ''}
     ${d.positions.length ? html`<section class="panel stack"><h2>${ctx.t('doctor.experienceSection')}</h2>
-      <ol class="timeline">${d.positions.map((p) => html`<li><span class="muted" dir="ltr">${yearsLabel(ctx, p)}</span><span><strong>${p.title}</strong> <span class="muted">${p.workplace}</span></span></li>`)}</ol></section>` : ''}
+      <ol class="timeline">${d.positions.map((p) => html`<li><span class="muted" dir="ltr">${yearsLabel(ctx, p)}</span><span><strong>${p.title}</strong>${p.workplace ? html` <span class="muted">${p.workplace}</span>` : ''}</span></li>`)}</ol></section>` : ''}
     <section class="panel stack">
       <h2>${ctx.t('admin.recordsTitle')}</h2>
       <p><strong>${ctx.t('plan.tab')}:</strong> ${ctx.t(d.plan === 'profile' ? 'plan.profile.title' : 'plan.clinic.title')}</p>

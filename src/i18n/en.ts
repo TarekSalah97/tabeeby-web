@@ -276,7 +276,7 @@ export const en = {
   'join.experience': 'Experience',
   'join.experienceHint': 'Add your positions. We calculate your years of experience from them — overlapping periods count once. You can add more later.',
   'join.position': 'Position',
-  'join.workplace': 'Workplace',
+  'join.workplace': "Workplace (optional)",
   'join.from': 'From',
   'join.to': 'To',
   'join.toHint': 'Leave empty if this is your current job',
@@ -286,7 +286,7 @@ export const en = {
   'join.emailTaken': 'An account with this email already exists.',
   'join.gradYearInvalid': 'Enter a valid graduation year.',
   'join.specialtyInvalid': 'Choose your specialty.',
-  'join.positionIncomplete': 'Fill in the position, workplace and start month, or leave the whole row empty.',
+  'join.positionIncomplete': "Fill in the position and the start year (the workplace is optional), or leave the whole row empty.",
 
   'experience.invalidMonth': 'Enter a year, e.g. 2019.',
   'join.yearPlaceholder': 'Year, e.g. 2019',

@@ -36,7 +36,7 @@ export interface ReviewDetail extends ReviewListItem {
   records_enabled: boolean;
   plan: 'profile' | 'clinic';
   documents: { id: string; kind: DoctorDocKind; mime_type: string; size_bytes: number; uploaded_at: Date }[];
-  positions: { title: string; workplace: string; start: string; end: string | null }[];
+  positions: { title: string; workplace: string | null; start: string; end: string | null }[];
   subspecialtyIds: number[];
 }
 

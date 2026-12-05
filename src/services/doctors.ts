@@ -58,7 +58,8 @@ export function cleanPositions(rows: PositionInput[], now: Date): { positions: P
   for (const r of rows) {
     const filled = [r.title, r.workplace, r.start, r.end].filter((v) => v.trim() !== '').length;
     if (filled === 0) continue;
-    if (!r.title.trim() || !r.workplace.trim() || !r.start) return { positions, error: 'join.positionIncomplete' };
+    // The workplace is optional: a position and its years are enough to count the experience.
+    if (!r.title.trim() || !r.start) return { positions, error: 'join.positionIncomplete' };
     const err = validatePosition({ start: r.start, end: r.end || null }, now);
     if (err) return { positions, error: err };
     positions.push({ ...r, title: r.title.trim().slice(0, 120), workplace: r.workplace.trim().slice(0, 160) });
@@ -151,7 +152,7 @@ export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{
 async function insertPosition(db: Queryable, doctorId: string, p: PositionInput): Promise<void> {
   await db.query(
     `insert into doctor_positions (doctor_id, title, workplace, start_month, end_month) values ($1, $2, $3, $4::date, $5::date)`,
-    [doctorId, p.title, p.workplace, `${p.start}-01`, p.end ? `${p.end}-01` : null],
+    [doctorId, p.title, p.workplace || null, `${p.start}-01`, p.end ? `${p.end}-01` : null],
   );
 }
 
@@ -474,7 +475,8 @@ export async function deleteBlock(db: Queryable, doctorId: string, blockId: stri
 export interface PositionRow {
   id: string;
   title: string;
-  workplace: string;
+  /** Empty when the doctor didn't name it. */
+  workplace: string | null;
   start: string;
   end: string | null;
 }

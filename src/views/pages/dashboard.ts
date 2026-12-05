@@ -634,7 +634,7 @@ export function profileEditPage(
       <p class="pill small">${ctx.t('profile.experienceTotal', { n: formatNumber(o.years, ctx.locale) })}</p>
       ${o.positions.length
         ? html`<ul class="appt-list">${o.positions.map(
-            (p) => html`<li class="appt-row"><span class="stack-sm"><strong>${p.title}</strong><span class="muted">${p.workplace} · <span dir="ltr">${yearsLabel(ctx, p)}</span></span></span>
+            (p) => html`<li class="appt-row"><span class="stack-sm"><strong>${p.title}</strong><span class="muted">${p.workplace ? html`${p.workplace} · ` : ''}<span dir="ltr">${yearsLabel(ctx, p)}</span></span></span>
               <form method="post" action="${href(ctx, `/dashboard/profile/positions/${p.id}/delete`)}">${csrfField(ctx)}<button class="btn btn-ghost btn-sm" type="submit">${ctx.t('common.delete')}</button></form></li>`,
           )}</ul>`
         : ''}
@@ -643,7 +643,7 @@ export function profileEditPage(
         ${o.positionError ? alert('error', ctx.t(o.positionError)) : ''}
         <div class="position-row">
           <div class="field"><label for="p-title">${ctx.t('join.position')}</label><input id="p-title" name="posTitle" maxlength="120" required></div>
-          <div class="field"><label for="p-place">${ctx.t('join.workplace')}</label><input id="p-place" name="posWorkplace" maxlength="160" required></div>
+          <div class="field"><label for="p-place">${ctx.t('join.workplace')}</label><input id="p-place" name="posWorkplace" maxlength="160"></div>
           <div class="field"><label for="p-start">${ctx.t('join.from')}</label><input id="p-start" name="posStart" type="text" inputmode="numeric" maxlength="7" placeholder="${ctx.t('join.yearPlaceholder')}" required></div>
           <div class="field"><label for="p-end">${ctx.t('join.to')}</label><input id="p-end" name="posEnd" type="text" inputmode="numeric" maxlength="7" placeholder="${ctx.t('join.yearPlaceholder')}"></div>
         </div>

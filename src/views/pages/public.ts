@@ -491,7 +491,7 @@ export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, book
         ? html`<section class="panel stack">
             <h2>${ctx.t('doctor.experienceSection')}</h2>
             <ol class="timeline">${d.positions.map(
-              (p) => html`<li><span class="muted" dir="ltr">${yearsLabel(ctx, p)}</span><span dir="auto"><strong>${p.title}</strong><span class="muted">${p.workplace}</span></span></li>`,
+              (p) => html`<li><span class="muted" dir="ltr">${yearsLabel(ctx, p)}</span><span dir="auto"><strong>${p.title}</strong>${p.workplace ? html`<span class="muted">${p.workplace}</span>` : ''}</span></li>`,
             )}</ol>
           </section>`
         : ''}

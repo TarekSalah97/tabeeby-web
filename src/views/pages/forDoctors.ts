@@ -3,12 +3,11 @@ import type { Ctx } from '../../http/context.js';
 import { displayYears } from '../../domain/experience.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
-import { alert, consentField, csrfField, fieldError, icon, input, passwordInput, select, errorSummary, subspecialtyChecks, documentFields } from '../components.js';
+import { alert, consentField, csrfField, fieldError, icon, input, passwordInput, select, errorSummary, subspecialtyChecks } from '../components.js';
 import { pick, type MessageKey } from '../../i18n/index.js';
 import type { ReferenceData } from '../../services/reference.js';
 import type { FieldErrors } from '../../services/accounts.js';
 import type { PositionInput } from '../../services/doctors.js';
-import { DOCTOR_DOCS } from '../../domain/documents.js';
 
 export function forDoctorsPage(ctx: Ctx): SafeHtml {
   const body = html`
@@ -106,8 +105,6 @@ export function joinPage(ctx: Ctx, ref: ReferenceData, o: { values?: Record<stri
           ...(o.errors ? { errors: o.errors } : {}),
         })}
       </fieldset>
-
-      ${documentFields(ctx, DOCTOR_DOCS, o.errors)}
 
       <fieldset class="stack">
         <legend>${ctx.t('join.experience')}</legend>

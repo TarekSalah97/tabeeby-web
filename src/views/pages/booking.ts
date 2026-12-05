@@ -137,7 +137,7 @@ export function appointmentsPage(
       <div>${statusChip(ctx, a.status)}</div>
     </div>
     <div class="appt-actions">
-      <a class="btn btn-primary" href="${directionsHref(a.clinic_address, a.district_en)}" target="_blank" rel="noopener noreferrer">${icon.directions}${ctx.t('doctor.directions')}</a>
+      <a class="btn btn-primary" href="${a.clinic_maps_url ?? directionsHref(a.clinic_address, a.district_en)}" target="_blank" rel="noopener noreferrer">${icon.directions}${ctx.t('doctor.directions')}</a>
       ${callButtons(ctx, a.clinic_phones)}
       ${a.status === 'confirmed'
         ? html`<form method="post" action="${href(ctx, `/appointments/${a.id}/cancel`)}" class="inline-form">${csrfField(ctx)}

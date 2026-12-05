@@ -146,3 +146,32 @@ test('services have Arabic and English names; each page shows its own language; 
   assert.match((await pc.get('/appointments')).body, /تبييض الأسنان/);
   assert.match((await pc.get('/en/appointments')).body, /Teeth whitening/);
 });
+
+test('clinic location: a link from any map app (or coordinates) drives the Directions buttons; other sites are refused', async () => {
+  const { d, c } = await doctorClient();
+  const { rows: dist } = await h.db.query<{ id: number }>("select id from districts where slug = 'smouha'");
+  const base = { name: 'Test Clinic', district: String(dist[0]!.id), address: 'Test street 1', fee: '400', active: 'yes' };
+
+  // The form offers the field; a non-map site is refused and nothing changes.
+  assert.match((await c.get('/en/dashboard/clinics')).body, /name="mapsUrl"/);
+  const bad = await c.post(`/en/dashboard/clinics/${d.clinicId}`, { ...base, mapsUrl: 'https://evil.example/maps' });
+  assert.equal(bad.status, 422);
+  assert.match(bad.body, /share link from a map app/);
+  assert.equal((await h.db.query('select maps_url from clinics where id = $1', [d.clinicId])).rows[0]!.maps_url, null);
+
+  // Waze works; the public profile's Directions buttons open it.
+  assert.equal((await c.post(`/en/dashboard/clinics/${d.clinicId}`, { ...base, mapsUrl: 'waze.com/ul/hsv8tx1234' })).status, 303);
+  const profile = await new Client(h.baseUrl).get(`/en/doctors/${d.slug}`);
+  assert.match(profile.body, /href="https:\/\/waze\.com\/ul\/hsv8tx1234"/);
+
+  // Coordinates become a map link; another doctor can't change this clinic.
+  assert.equal((await c.post(`/en/dashboard/clinics/${d.clinicId}`, { ...base, mapsUrl: '31.2001, 29.9187' })).status, 303);
+  assert.equal((await h.db.query('select maps_url from clinics where id = $1', [d.clinicId])).rows[0]!.maps_url, 'https://www.google.com/maps/search/?api=1&query=31.2001,29.9187');
+  const other = await doctorClient();
+  assert.equal((await other.c.post(`/en/dashboard/clinics/${d.clinicId}`, { ...base, mapsUrl: 'https://waze.com/ul/x1' })).status, 404);
+
+  // Emptying the field removes the link; Directions falls back to the address.
+  await c.post(`/en/dashboard/clinics/${d.clinicId}`, { ...base, mapsUrl: '' });
+  assert.equal((await h.db.query('select maps_url from clinics where id = $1', [d.clinicId])).rows[0]!.maps_url, null);
+  assert.match((await new Client(h.baseUrl).get(`/en/doctors/${d.slug}`)).body, /google\.com\/maps\/search\/\?api=1&amp;query=Test%20street%201/);
+});

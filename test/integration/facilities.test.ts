@@ -12,20 +12,14 @@ after(async () => {
   await h.close();
 });
 
-const PDF = () => new Blob([Buffer.from('%PDF-1.4 licence')], { type: 'application/pdf' });
 
-function joinForm(phone: string, extra: Record<string, string> = {}, file: Blob | null = PDF()) {
+function joinForm(phone: string, extra: Record<string, string> = {}) {
   const f = new FormData();
   const fields: Record<string, string> = {
     kind: 'pharmacy', name: 'Nile Pharmacy', licenceNumber: 'MOH-12345', contactName: 'Sara Ahmed',
     phone: '0' + phone.slice(3), email: `p${crypto.randomBytes(3).toString('hex')}@example.com`, password: 'Nile-pharmacy-pass-2026', consent: 'yes', ...extra,
   };
   for (const [k, v] of Object.entries(fields)) f.append(k, v);
-  if (file) {
-    f.append('licence', file, 'licence.pdf');
-    f.append('doc_manager_syndicate_card', PDF(), 'card.pdf');
-    f.append('doc_manager_national_id', PDF(), 'id.pdf');
-  }
   return f;
 }
 
@@ -64,16 +58,14 @@ test('a pharmacy signs up with its licence, prepares its page, and appears after
   const c = new Client(h.baseUrl);
   const join = await c.get('/en/facilities/join?kind=lab');
   assert.match(join.body, /value="lab" checked/);
+  // No documents are asked for: the licence number is enough to apply.
+  assert.doesNotMatch(join.body, /type="file"/);
+  assert.doesNotMatch(join.body, /Responsible manager’s syndicate card/);
 
-  const bad = await c.postMultipart('/en/facilities/join', joinForm(phone, { kind: 'clinic', licenceNumber: '' }, null));
+  const bad = await c.postMultipart('/en/facilities/join', joinForm(phone, { kind: 'clinic', licenceNumber: '' }));
   assert.equal(bad.status, 422);
   assert.match(bad.body, /Choose the type of place/);
   assert.match(bad.body, /licence number/);
-  // Documents never block sign-up; the list still shows what is needed for approval.
-  assert.doesNotMatch(bad.body, /Upload this document/);
-  assert.match(bad.body, /Responsible manager’s syndicate card/);
-  assert.match(bad.body, /needed for approval/);
-  assert.match(bad.body, /Radiation licence/);
 
   const ok = await c.postMultipart('/en/facilities/join', joinForm(phone));
   assert.equal(ok.status, 303, ok.body.slice(0, 300));
@@ -81,6 +73,8 @@ test('a pharmacy signs up with its licence, prepares its page, and appears after
   const dash = await c.get(ok.location!);
   assert.match(dash.body, /checking your licence/);
   assert.match(dash.body, /Finish setting up your page/);
+  assert.doesNotMatch(dash.body, /facility\/documents/);
+  assert.equal((await c.get('/en/facility/documents')).location, '/en/facility');
   const f = (await h.db.query<{ user_id: string; slug: string; verification_status: string }>(
     `select f.user_id, f.slug, f.verification_status from facilities f join users u on u.id = f.user_id where u.phone_e164 = $1`, [phone],
   )).rows[0]!;
@@ -122,7 +116,14 @@ test('a pharmacy signs up with its licence, prepares its page, and appears after
   assert.match(list.body, /Nile Pharmacy/);
   const detail = await ac.get(`/en/admin/facilities/${f.user_id}`);
   assert.match(detail.body, /MOH-12345/);
-  const docId = /\/en\/admin\/facility-documents\/([0-9a-f-]+)/.exec(detail.body)![1]!;
+  assert.doesNotMatch(detail.body, /data-testid="admin-docs"/);
+  assert.doesNotMatch(detail.body, /request_docs/);
+  assert.equal((await ac.post(`/en/admin/facilities/${f.user_id}/request_docs`, { note: 'Send the licence' })).status, 404);
+  // Documents from places that joined earlier can still be opened (audited).
+  const key = await h.deps.storage.put(Buffer.from('%PDF-1.4 old licence'), 'pdf');
+  await h.db.query(`insert into facility_documents (facility_id, kind, storage_key, mime_type, size_bytes, sha256) values ($1, 'licence', $2, 'application/pdf', 20, 'x')`, [f.user_id, key]);
+  const withOld = await ac.get(`/en/admin/facilities/${f.user_id}`);
+  const docId = /\/en\/admin\/facility-documents\/([0-9a-f-]+)/.exec(withOld.body)![1]!;
   const doc = await fetch(`${h.baseUrl}/en/admin/facility-documents/${docId}`, { headers: { cookie: (ac as unknown as { cookieHeader(): string }).cookieHeader() } });
   assert.equal(doc.headers.get('content-type'), 'application/pdf');
   const viewed = await h.db.query<{ n: number }>(`select count(*)::int as n from audit_log where action = 'document.view' and entity_id = $1`, [docId]);

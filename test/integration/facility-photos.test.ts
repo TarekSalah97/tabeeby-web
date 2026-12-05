@@ -94,16 +94,17 @@ test('at most 8 photos', async () => {
   assert.equal(Number((await h.db.query<{ n: string }>('select count(*) n from facility_photos where facility_id = $1', [id])).rows[0]!.n), 6);
 });
 
-test('address: shown on the profile, a Google Maps pin is used for directions, other links are refused; Documents hides once approved', async () => {
+test('address: shown on the profile, a map-app pin is used for directions, other links are refused; there is no Documents section', async () => {
   const { c, id, slug } = await newPharmacy();
   const prof = await c.get('/en/facility');
   assert.match(prof.body, /Add your address and hours/);
-  assert.match(prof.body, /Documents/);
+  assert.doesNotMatch(prof.body, /href="\/en\/facility\/documents"/);
   const district = (await h.db.query<{ id: number }>("select id from districts where slug = 'smouha'")).rows[0]!.id;
   const base = { name: 'Main branch', district: String(district), address: '14 Victor Emmanuel Square, next to the bank', phone: '', days: ['0', '1', '2', '3', '4', '5', '6'], opens: '09:00', closes: '23:00', active: 'yes' };
   const bad = await c.post('/en/facility/branches', { ...base, mapsUrl: 'https://evil.example/maps' });
   assert.equal(bad.status, 422);
-  assert.match(bad.body, /Paste a Google Maps link/);
+  assert.match(bad.body, /share link from a map app/);
+  assert.equal((await c.post('/en/facility/branches', { ...base, name: 'Waze branch', mapsUrl: 'https://waze.com/ul/hsv8tx1234' })).status, 303);
   assert.equal((await c.post('/en/facility/branches', { ...base, mapsUrl: 'maps.app.goo.gl/Xy12Ab' })).status, 303);
   const prof2 = await c.get('/en/facility');
   assert.match(prof2.body, /14 Victor Emmanuel Square/);
@@ -113,6 +114,7 @@ test('address: shown on the profile, a Google Maps pin is used for directions, o
   const pub = await new Client(h.baseUrl).get(`/en/pharmacies/${slug}`);
   assert.match(pub.body, /data-testid="place-address"/);
   assert.match(pub.body, /href="https:\/\/maps\.app\.goo\.gl\/Xy12Ab"/);
+  assert.match(pub.body, /href="https:\/\/waze\.com\/ul\/hsv8tx1234"/);
   const after = await c.get('/en/facility');
   assert.doesNotMatch(after.body, /href="\/en\/facility\/documents"/);
   assert.equal((await c.get('/en/facility/documents')).location, '/en/facility');

@@ -6,8 +6,7 @@ import { isUniqueViolation } from '../db/db.js';
 import type { Locale, MessageKey } from '../i18n/index.js';
 import { normalizeEgyptMobile, normalizeDigits } from '../domain/phone.js';
 import { parsePhoneList } from '../domain/branchPhones.js';
-import { DOCTOR_DOCS } from '../domain/documents.js';
-import { checkDocuments, storeDocuments, removeDocuments, insertDocuments } from './documents.js';
+import { normalizeMapsUrl } from '../domain/mapsLink.js';
 import { checkPasswordPolicy, hashPassword } from '../auth/password.js';
 import { hitRateLimit, LIMITS } from '../auth/rateLimit.js';
 import { validatePosition, type PositionRange } from '../domain/experience.js';
@@ -46,8 +45,6 @@ export interface DoctorSignup {
   /** Optional. */
   graduationYear: number | null;
   positions: PositionInput[];
-  /** All uploaded sign-up documents (syndicate card, national ID, licences). */
-  files: UploadedFile[];
   consent: boolean;
   locale: Locale;
   ip: string;
@@ -80,7 +77,7 @@ function slugBase(name: string): string {
 }
 
 export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{ userId: string } | { errors: FieldErrors }> {
-  const { db, cfg, storage } = deps;
+  const { db } = deps;
   const ref = await getReference(db);
   const errors: FieldErrors = {};
   const now = deps.now();
@@ -109,15 +106,12 @@ export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{
   const { positions, error: posErr } = cleanPositions(input.positions, now);
   if (posErr) errors['positions'] = posErr;
 
-  const docs = checkDocuments(cfg, DOCTOR_DOCS, input.files, errors);
-
   if (!input.consent) errors['consent'] = 'auth.consentRequired';
   if (Object.keys(errors).length || !phone) return { errors };
 
   if (!(await hitRateLimit(db, `signup:ip:${input.ip}`, LIMITS.signupPerIp.limit, LIMITS.signupPerIp.window))) throw tooManyRequests();
 
   const passwordHash = await hashPassword(input.password);
-  const keys = await storeDocuments(storage, docs);
   try {
     const userId = await db.transaction(async (tx) => {
       const { rows } = await tx.query<{ id: string }>(
@@ -140,13 +134,11 @@ export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{
         );
       }
       for (const p of positions) await insertPosition(tx, id, p);
-      await insertDocuments(tx, 'verification_documents', id, docs, keys);
       await audit(tx, { actorId: id, action: 'doctor.signup', entityType: 'doctor', entityId: id, ip: input.ip });
       return id;
     });
     return { userId };
   } catch (e) {
-    await removeDocuments(storage, keys);
     if (isUniqueViolation(e, 'users_phone_e164_key')) return { errors: { phone: 'auth.phoneTaken' } };
     if (isUniqueViolation(e, 'users_email_key')) return { errors: { email: 'join.emailTaken' } };
     throw e;
@@ -257,12 +249,14 @@ export interface ClinicRow {
   follow_up_fee_egp: number | null;
   follow_up_days: number;
   is_active: boolean;
+  /** Exact location from a map app (optional). */
+  maps_url: string | null;
 }
 
 export async function listOwnClinics(db: Queryable, doctorId: string): Promise<ClinicRow[]> {
   return (
     await db.query<ClinicRow>(
-      'select id, name, district_id, address, phone_e164, extra_phones, fee_egp, follow_up_fee_egp, follow_up_days, is_active from clinics where doctor_id = $1 order by created_at',
+      'select id, name, district_id, address, phone_e164, extra_phones, fee_egp, follow_up_fee_egp, follow_up_days, is_active, maps_url from clinics where doctor_id = $1 order by created_at',
       [doctorId],
     )
   ).rows;
@@ -277,6 +271,8 @@ export interface ClinicInput {
   /** Empty: follow-ups cost the same as a new visit. */
   followUpFee: string;
   followUpDays: string;
+  /** Share link from a map app, or coordinates; empty = none. */
+  mapsUrl: string;
   isActive: boolean;
 }
 
@@ -289,7 +285,7 @@ export const parseFee = (raw: string): number => {
 export async function validateClinic(
   db: Queryable,
   input: ClinicInput,
-): Promise<{ errors: FieldErrors; phones: string[]; fee: number | null; followUpFee: number | null; followUpDays: number }> {
+): Promise<{ errors: FieldErrors; phones: string[]; fee: number | null; followUpFee: number | null; followUpDays: number; mapsUrl: string | null }> {
   const errors: FieldErrors = {};
   const ref = await getReference(db);
   if (input.name.trim().length < 2 || input.name.trim().length > 120) errors['name'] = 'clinics.nameInvalid';
@@ -310,25 +306,27 @@ export async function validateClinic(
   // One or more numbers, separated by dashes; the first is the main one.
   const parsed = parsePhoneList(input.phone);
   if (parsed === 'invalid') errors['phone'] = 'fac.phonesInvalid';
-  return { errors, phones: parsed === 'invalid' ? [] : parsed, fee, followUpFee, followUpDays };
+  const mapsUrl = normalizeMapsUrl(input.mapsUrl);
+  if (mapsUrl === 'invalid') errors['mapsUrl'] = 'fac.mapsInvalid';
+  return { errors, phones: parsed === 'invalid' ? [] : parsed, fee, followUpFee, followUpDays, mapsUrl: mapsUrl === 'invalid' ? null : mapsUrl };
 }
 
 export async function saveClinic(deps: Deps, doctorId: string, clinicId: string | null, input: ClinicInput): Promise<FieldErrors> {
-  const { errors, phones, fee, followUpFee, followUpDays } = await validateClinic(deps.db, input);
+  const { errors, phones, fee, followUpFee, followUpDays, mapsUrl } = await validateClinic(deps.db, input);
   if (Object.keys(errors).length) return errors;
-  const values = [doctorId, input.name.trim(), input.districtId, input.address.trim(), phones[0] ?? null, fee, input.isActive, followUpFee, followUpDays, phones.slice(1)];
+  const values = [doctorId, input.name.trim(), input.districtId, input.address.trim(), phones[0] ?? null, fee, input.isActive, followUpFee, followUpDays, phones.slice(1), mapsUrl];
   if (clinicId) {
     const r = await deps.db.query(
       `update clinics set name = $2, district_id = $3, address = $4, phone_e164 = $5, fee_egp = $6, is_active = $7,
-              follow_up_fee_egp = $8, follow_up_days = $9, extra_phones = $10::text[], updated_at = now()
-        where id = $11 and doctor_id = $1`,
+              follow_up_fee_egp = $8, follow_up_days = $9, extra_phones = $10::text[], maps_url = $11, updated_at = now()
+        where id = $12 and doctor_id = $1`,
       [...values, clinicId],
     );
     if (r.rowCount === 0) throw notFound();
   } else {
     await deps.db.query(
-      `insert into clinics (doctor_id, name, district_id, address, phone_e164, fee_egp, is_active, follow_up_fee_egp, follow_up_days, extra_phones)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[])`,
+      `insert into clinics (doctor_id, name, district_id, address, phone_e164, fee_egp, is_active, follow_up_fee_egp, follow_up_days, extra_phones, maps_url)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11)`,
       values,
     );
   }

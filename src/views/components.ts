@@ -177,32 +177,6 @@ export function searchTabs(ctx: Ctx, current: SearchTab): SafeHtml {
   )}</nav>`;
 }
 
-/**
- * Upload boxes for sign-up documents. On phones the picker offers the camera too.
- * `onlyFor` marks a document needed only for one facility kind (the page script shows or hides it).
- */
-export function documentFields(ctx: Ctx, specs: readonly { kind: DocKind; required: boolean }[], errors: FieldErrors | undefined, onlyFor: Partial<Record<DocKind, string>> = {}): SafeHtml {
-  return html`<fieldset class="stack docs-fieldset span-all">
-    <legend>${ctx.t('docs.title')}</legend>
-    <p class="hint">${ctx.t('docs.lead')}</p>
-    <div class="docs-grid">${specs.map((d) => {
-      const name = docField(d.kind);
-      const id = `doc-${d.kind}`;
-      const label = ctx.t(`docs.kind.${d.kind}` as MessageKey);
-      return html`<div class="field doc-field${errors?.[name] ? ' has-error' : ''}"${onlyFor[d.kind] ? html` data-only-kind="${onlyFor[d.kind]}"` : ''}>
-        <label class="dropzone" for="${id}">
-          ${icon.upload}
-          <span class="stack-sm"><strong>${label}</strong>
-            <span class="hint">${d.required ? html`<span class="req-tag">${ctx.t('docs.required.tag')}</span>` : ctx.t('docs.optional')} · ${ctx.t('docs.takePhoto')}</span>
-            <span class="file-name small" data-file-name></span></span>
-          <input id="${id}" name="${name}" type="file" accept="image/*,application/pdf" data-shrink${attrIf(d.required && !onlyFor[d.kind], 'required')}>
-        </label>
-        ${fieldError(ctx, errors, name)}
-      </div>`;
-    })}</div>
-  </fieldset>`;
-}
-
 export function input(ctx: Ctx, o: InputOpts): SafeHtml {
   const err = o.errors?.[o.name];
   const id = `${o.idPrefix ?? ''}${o.name}`;

@@ -289,7 +289,6 @@ export function authRoutes(r: Router): void {
       subspecialtyIds: values.subspecialties.map(Number).filter(Number.isInteger),
       graduationYear: values.graduationYear.trim() ? Number(values.graduationYear) : null,
       positions,
-      files: ctx.files,
       consent: field(f, 'consent') === 'yes',
       locale: ctx.locale,
       ip: ctx.ip,

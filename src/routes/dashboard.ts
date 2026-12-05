@@ -98,12 +98,13 @@ function clinicInput(ctx: Ctx): ClinicInput {
     fee: formValue(ctx, 'fee'),
     followUpFee: formValue(ctx, 'followUpFee'),
     followUpDays: formValue(ctx, 'followUpDays'),
+    mapsUrl: formValue(ctx, 'mapsUrl'),
     isActive: formValue(ctx, 'active') === 'yes',
   };
 }
 
 function rawClinicValues(ctx: Ctx): Record<string, string> {
-  return Object.fromEntries(['name', 'district', 'address', 'phone', 'fee', 'followUpFee', 'followUpDays', 'active'].map((k) => [k, formValue(ctx, k)]));
+  return Object.fromEntries(['name', 'district', 'address', 'mapsUrl', 'phone', 'fee', 'followUpFee', 'followUpDays', 'active'].map((k) => [k, formValue(ctx, k)]));
 }
 
 async function renderClinics(ctx: Ctx, user: SessionUser, extra: Parameters<typeof clinicsPage>[4] = {}, status = 200): Promise<void> {

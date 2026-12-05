@@ -11,7 +11,7 @@ after(async () => {
   await h.close();
 });
 
-function joinForm(phone: string, extra: Record<string, string | string[]> = {}, card: Blob | null = new Blob([Buffer.from('%PDF-1.4 syndicate card')], { type: 'application/pdf' })) {
+function joinForm(phone: string, extra: Record<string, string | string[]> = {}) {
   const f = new FormData();
   const fields: Record<string, string | string[]> = {
     plan: 'clinic',
@@ -30,11 +30,6 @@ function joinForm(phone: string, extra: Record<string, string | string[]> = {}, 
     ...extra,
   };
   for (const [k, v] of Object.entries(fields)) for (const x of Array.isArray(v) ? v : [v]) f.append(k, x);
-  if (card) {
-    f.append('card', card, 'card.pdf');
-    // The national ID is required too (a PNG photo here).
-    f.append('doc_national_id', new Blob([Buffer.from('89504e470d0a1a0a0000', 'hex')], { type: 'image/png' }), 'id.png');
-  }
   return f;
 }
 
@@ -46,24 +41,19 @@ test('doctor joins, is hidden until approved, sets up hours, then runs a visit',
   const doc = new Client(h.baseUrl);
   await doc.get('/en/for-doctors/join');
 
-  // Validation: no card, subspecialty from another specialty, start date in the future.
+  // No documents are asked for any more.
+  const form = await doc.get('/en/for-doctors/join');
+  assert.doesNotMatch(form.body, /type="file"/);
+  assert.doesNotMatch(form.body, /Syndicate membership card|National ID card/);
+
+  // Validation: subspecialty from another specialty, start date in the future.
   const bad = await doc.postMultipart(
     '/en/for-doctors/join',
-    joinForm(phone, { specialty: String(specs[0]!.id), subspecialties: [String(wrongSubs[0]!.id)], posStart: ['2099-01', '', ''], posTitle: ['X', '', ''], posWorkplace: ['Y', '', ''], posEnd: ['', '', ''] }, null),
+    joinForm(phone, { specialty: String(specs[0]!.id), subspecialties: [String(wrongSubs[0]!.id)], posStart: ['2099-01', '', ''], posTitle: ['X', '', ''], posWorkplace: ['Y', '', ''], posEnd: ['', '', ''] }),
   );
   assert.equal(bad.status, 422);
-  assert.match(bad.body, /Upload your syndicate membership card/);
-  assert.match(bad.body, /National ID card/);
-  assert.match(bad.body, /Upload this document/);
   assert.match(bad.body, /Choose subspecialties that belong to your specialty/);
   assert.match(bad.body, /start date can’t be in the future/);
-
-  // A disguised file (HTML named .pdf) is rejected by content sniffing.
-  const disguised = await doc.postMultipart(
-    '/en/for-doctors/join',
-    joinForm(phone, { specialty: String(specs[0]!.id), subspecialties: [String(subs[0]!.id)] }, new Blob(['<html><script>x</script>'], { type: 'application/pdf' })),
-  );
-  assert.match(disguised.body, /must be a JPG, PNG or PDF/);
 
   const ok = await doc.postMultipart('/en/for-doctors/join', joinForm(phone, { specialty: String(specs[0]!.id), subspecialties: [String(subs[0]!.id)] }));
   assert.equal(ok.status, 303, ok.body.slice(0, 300));
@@ -79,8 +69,7 @@ test('doctor joins, is hidden until approved, sets up hours, then runs a visit',
     [phone],
   );
   assert.equal(d[0]!.verification_status, 'pending');
-  const kinds = (await h.db.query<{ kind: string }>('select kind from verification_documents where doctor_id = $1 order by kind', [d[0]!.user_id])).rows.map((r) => r.kind);
-  assert.deepEqual(kinds, ['national_id', 'syndicate_card']);
+  assert.equal((await h.db.query('select 1 from verification_documents where doctor_id = $1', [d[0]!.user_id])).rowCount, 0);
 
   // Experience: 2021–2023 and 2022–2024 overlap → 3 years.
   const profile = await doc.get('/en/dashboard/profile');

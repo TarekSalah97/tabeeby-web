@@ -397,7 +397,7 @@ function stickyActions(ctx: Ctx, d: PublicProfile, clinicId: string, ref: Refere
   return html`<nav class="sticky-actions" aria-label="${ctx.t('doctor.quickActions')}">
     <a class="btn btn-primary btn-lg" href="#book-title">${icon.calendar}${ctx.t('doctor.bookShort')}</a>
     ${/* The floating bar has room for one: the main number; all numbers are listed with the clinic. */ ''}${callButtons(ctx, clinic.phones.slice(0, 1), 'btn-outline btn-lg')}
-    <a class="btn btn-outline btn-lg" href="${directionsHref(clinic.address, placeForMaps(dist))}" target="_blank" rel="noopener noreferrer">${icon.directions}${ctx.t('doctor.directions')}</a>
+    <a class="btn btn-outline btn-lg" href="${clinic.mapsUrl ?? directionsHref(clinic.address, placeForMaps(dist))}" target="_blank" rel="noopener noreferrer">${icon.directions}${ctx.t('doctor.directions')}</a>
   </nav>`;
 }
 
@@ -466,7 +466,7 @@ export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, book
               <ul class="hours">${rules.map((r) => html`<li><span>${ctx.t.dynamic(`weekday.${r.weekday}`)}</span><span dir="ltr">${r.start}–${r.end}</span></li>`)}</ul>
               <div class="row-wrap">
                 ${callButtons(ctx, c.phones, 'btn-outline btn-sm')}
-                <a class="btn btn-outline btn-sm" href="${directionsHref(c.address, placeForMaps(dist))}" target="_blank" rel="noopener noreferrer">${icon.directions}${ctx.t('doctor.directions')}</a>
+                <a class="btn btn-outline btn-sm" href="${c.mapsUrl ?? directionsHref(c.address, placeForMaps(dist))}" target="_blank" rel="noopener noreferrer">${icon.directions}${ctx.t('doctor.directions')}</a>
               </div>
             </div>`;
           })}

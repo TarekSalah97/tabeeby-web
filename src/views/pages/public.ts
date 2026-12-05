@@ -1,4 +1,6 @@
 import { serviceName, type ClinicService } from '../../services/clinicServices.js';
+import { COUNTRIES, tzOf, type CountryCode } from '../../domain/country.js';
+import { userTz } from '../../http/context.js';
 import { SOCIAL_KINDS } from '../../domain/social.js';
 import { formatEgyptMobile } from '../../domain/phone.js';
 import { html, attrIf, type SafeHtml } from '../html.js';
@@ -18,7 +20,17 @@ import type { RecentDoctor } from '../../services/patientHome.js';
 
 const listSep = (ctx: Ctx) => (ctx.locale === 'ar' ? '، ' : ', ');
 /** A price, or "Price at the clinic" when the doctor chose not to show one. */
-export const money = (ctx: Ctx, n: number | null) => (n === null ? ctx.t('fee.atClinic') : ctx.t('common.egp', { amount: formatNumber(n, ctx.locale) }));
+/**
+ * A price in the place's currency (Egyptian pound or Libyan dinar). Without a country: the
+ * signed-in account's own (a doctor's or a place's dashboard), else Egypt.
+ */
+export const money = (ctx: Ctx, n: number | null, country?: CountryCode) =>
+  n === null
+    ? ctx.t('fee.atClinic')
+    : ctx.t((country ?? ctx.user?.country ?? 'EG') === 'LY' ? 'common.lyd' : 'common.egp', { amount: formatNumber(n, ctx.locale) });
+
+/** "EGP" / "ج.م" or "LYD" / "د.ل", for price labels and boxes. */
+export const currencyLabel = (ctx: Ctx, country?: CountryCode) => ctx.t(`cur.${COUNTRIES[country ?? ctx.user?.country ?? 'EG'].currency}`);
 
 function searchForm(ctx: Ctx, ref: ReferenceData, f: Partial<SearchFilters>, compact = false): SafeHtml {
   return html`<form class="search-form${compact ? ' compact' : ''}" method="get" action="${href(ctx, '/search')}" role="search">
@@ -60,7 +72,7 @@ export interface PatientHome {
 
 /** For a signed-in patient: their next visit and the doctors they can rebook in one tap. */
 function patientQuickStart(ctx: Ctx, ref: ReferenceData, p: PatientHome | null): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const first = (ctx.user?.fullName ?? '').split(/\s+/)[0] ?? '';
   return html`<section class="container quick-start" aria-labelledby="qs-title">
     <div class="panel stack">
@@ -202,8 +214,8 @@ export function homePage(ctx: Ctx, ref: ReferenceData, patient?: PatientHome): S
   return layout(ctx, { title: ctx.t('home.title'), description: ctx.t('home.description'), body });
 }
 
-function slotLabel(ctx: Ctx, s: Slot): string {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+function slotLabel(ctx: Ctx, s: Slot, country: CountryCode): string {
+  const tz = tzOf(country);
   const today = todayIn(tz, ctx.deps.now());
   const day = s.date === today ? ctx.t('common.today') : s.date === addDays(today, 1) ? ctx.t('common.tomorrow') : formatShortDate(s.startsAt, ctx.locale, tz);
   return `${day} · ${formatTime(s.startsAt, ctx.locale, tz)}`;
@@ -233,10 +245,10 @@ function doctorCard(ctx: Ctx, ref: ReferenceData, d: DoctorCard): SafeHtml {
       </div>
     </div>
     <div class="doctor-side">
-      ${d.minFee !== null ? html`<div class="fee-row"><span class="muted">${ctx.t('search.feeLabel')}</span><strong>${money(ctx, d.minFee)}</strong></div>` : ''}
+      ${d.minFee !== null ? html`<div class="fee-row"><span class="muted">${ctx.t('search.feeLabel')}</span><strong>${money(ctx, d.minFee, d.country)}</strong></div>` : ''}
       ${d.nextSlots.length
         ? html`<span class="avail">${ctx.t('search.nextAvailable')}</span>
-           <div class="slot-grid">${d.nextSlots.map((s) => html`<a class="slot" href="${bookHref(ctx, d.slug, s)}">${slotLabel(ctx, s)}</a>`)}</div>`
+           <div class="slot-grid">${d.nextSlots.map((s) => html`<a class="slot" href="${bookHref(ctx, d.slug, s)}">${slotLabel(ctx, s, d.country)}</a>`)}</div>`
         : html`<span class="muted">${ctx.t('search.noSlots')}</span>`}
       <a class="btn btn-primary btn-block" href="${href(ctx, `/doctors/${d.slug}`)}">${ctx.t('search.viewProfile')}</a>
     </div>
@@ -355,7 +367,7 @@ export interface ProfileBooking {
 
 function waitlistBlock(ctx: Ctx, d: PublicProfile, booking: ProfileBooking): SafeHtml {
   if (!booking.fullDays.length || ctx.user?.role === 'doctor' || ctx.user?.role === 'admin') return html``;
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = tzOf(d.country);
   const back = href(ctx, `/doctors/${d.slug}`, { clinic: booking.clinicId });
   return html`<div class="waitlist-box stack-sm">
     <span class="label">${icon.bell} ${ctx.t('waitlist.title')}</span>
@@ -373,7 +385,7 @@ function waitlistBlock(ctx: Ctx, d: PublicProfile, booking: ProfileBooking): Saf
 }
 
 function reviewsSection(ctx: Ctx, d: PublicProfile, reviews: PublicReview[]): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = tzOf(d.country);
   return html`<section class="panel stack" id="reviews">
     <div class="row-between"><h2>${ctx.t('reviews.title')}</h2>${ratingBadge(ctx, d.rating)}</div>
     <p class="hint">${ctx.t('reviews.verifiedNote')}</p>
@@ -402,7 +414,7 @@ function stickyActions(ctx: Ctx, d: PublicProfile, clinicId: string, ref: Refere
 }
 
 export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, booking: ProfileBooking, reviews: PublicReview[]): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = tzOf(d.country);
   const spec = ref.specialtyById.get(d.specialtyId);
   const title = (ctx.locale === 'ar' ? d.titleAr : d.titleEn) || d.titleEn || d.titleAr || (spec ? pick(ctx.locale, spec) : '');
   const clinic = d.clinics.find((c) => c.id === booking.clinicId);
@@ -462,7 +474,7 @@ export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, book
             return html`<div class="clinic-card">
               <strong dir="auto">${c.name}</strong>
               <span class="muted" dir="auto">${c.address}${dist ? html` · ${placeName(ctx, dist)}` : ''}</span>
-              <span class="fee">${money(ctx, c.fee)}</span>
+              <span class="fee">${money(ctx, c.fee, d.country)}</span>
               <ul class="hours">${rules.map((r) => html`<li><span>${ctx.t.dynamic(`weekday.${r.weekday}`)}</span><span dir="ltr">${r.start}–${r.end}</span></li>`)}</ul>
               <div class="row-wrap">
                 ${callButtons(ctx, c.phones, 'btn-outline btn-sm')}
@@ -490,13 +502,13 @@ export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, book
       ${booking.error ? alert('error', ctx.t(booking.error)) : ''}
       ${booking.notice ? alert('success', ctx.t(booking.notice)) : ''}
       ${booking.paused ? alert('warning', ctx.t('booking.doctorPaused')) : ''}
-      ${clinic ? html`<div class="fee-row"><span class="muted">${ctx.t('search.feeLabel')}</span><strong>${money(ctx, clinic.fee)}</strong></div>` : ''}
+      ${clinic ? html`<div class="fee-row"><span class="muted">${ctx.t('search.feeLabel')}</span><strong>${money(ctx, clinic.fee, d.country)}</strong></div>` : ''}
       ${clinic && clinic.followUpFee !== null && (clinic.fee === null || clinic.followUpFee < clinic.fee)
-        ? html`<div class="fee-row"><span class="muted">${ctx.t('doctor.followUpFee', { days: clinic.followUpDays })}</span><strong>${money(ctx, clinic.followUpFee)}</strong></div>`
+        ? html`<div class="fee-row"><span class="muted">${ctx.t('doctor.followUpFee', { days: clinic.followUpDays })}</span><strong>${money(ctx, clinic.followUpFee, d.country)}</strong></div>`
         : ''}
       ${booking.services?.length
         ? html`<details class="svc-public"${booking.services.length <= 4 ? html` open` : ''}><summary>${ctx.t('svc.publicTitle', { n: booking.services.length })}</summary>
-            ${booking.services.map((s) => html`<div class="fee-row"><span class="muted" dir="auto">${serviceName(s, ctx.locale)}</span><strong>${money(ctx, s.price_egp)}</strong></div>`)}
+            ${booking.services.map((s) => html`<div class="fee-row"><span class="muted" dir="auto">${serviceName(s, ctx.locale)}</span><strong>${money(ctx, s.price_egp, d.country)}</strong></div>`)}
             <p class="small muted">${ctx.t('svc.publicHint')}</p></details>`
         : ''}
       ${booking.message && booking.message !== 'hidden'
@@ -536,14 +548,14 @@ export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, book
     ...(photo ? { image: photo } : {}),
     ...(spec ? { medicalSpecialty: spec.name_en } : {}),
     ...(clinic ? {
-      address: { '@type': 'PostalAddress', streetAddress: clinic.address, addressLocality: district ? pick(ctx.locale, district) : undefined, addressRegion: district ? (ctx.locale === 'ar' ? district.governorate_ar : district.governorate_en) : undefined, addressCountry: 'EG' },
+      address: { '@type': 'PostalAddress', streetAddress: clinic.address, addressLocality: district ? pick(ctx.locale, district) : undefined, addressRegion: district ? (ctx.locale === 'ar' ? district.governorate_ar : district.governorate_en) : undefined, addressCountry: d.country },
       ...(clinic.phone ? { telephone: clinic.phone } : {}),
     } : {}),
-    ...(d.minFee !== null ? { priceRange: `EGP ${d.minFee}+` } : {}),
+    ...(d.minFee !== null ? { priceRange: `${COUNTRIES[d.country].currency} ${d.minFee}+` } : {}),
     ...(SOCIAL_KINDS.some((k) => d.social[k]) ? { sameAs: SOCIAL_KINDS.flatMap((k) => (d.social[k] ? [d.social[k]] : [])) } : {}),
     ...(d.rating && d.rating.count > 0 ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: d.rating.avg.toFixed(1), reviewCount: d.rating.count, bestRating: 5 } } : {}),
   };
-  const desc = [title, clinic?.name, d.minFee !== null ? ctx.t('common.egp', { amount: String(d.minFee) }) : null].filter(Boolean).join(' · ');
+  const desc = [title, clinic?.name, d.minFee !== null ? money(ctx, d.minFee, d.country) : null].filter(Boolean).join(' · ');
   return layout(ctx, { title: `${d.fullName} — ${title} — ${ctx.t('brand')}`, description: `${d.fullName}: ${desc}`, body, image: photo, jsonLd });
 }
 

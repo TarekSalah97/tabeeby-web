@@ -1,4 +1,5 @@
 import { teamPage, teamJoinPage, clinicSwitchPage } from '../views/pages/team.js';
+import { userTz } from '../http/context.js';
 import { listTeam, addTeamMember, setTeamAccess, reinviteTeamMember, removeTeamMember, findInvite, acceptInvite, type InviteInfo } from '../services/team.js';
 import { forbidden } from '../http/errors.js';
 import { markActingAssistant } from '../http/actor.js';
@@ -57,7 +58,7 @@ export function requireDoctor(ctx: Ctx, area: DoctorArea = 'doctor'): SessionUse
     markActingAssistant(u.id, staff.doctorId);
     return {
       id: staff.doctorId, role: 'doctor', fullName: staff.doctorName, phone: staff.doctorPhone, phoneVerified: true,
-      locale: staff.doctorLocale, actingAssistantId: u.id,
+      locale: staff.doctorLocale, actingAssistantId: u.id, country: u.country,
     };
   }
   const user = requireUser(ctx, 'doctor');
@@ -139,7 +140,7 @@ export function dashboardRoutes(r: Router): void {
     const user = requireDoctor(ctx, 'schedule');
     if (!user) return;
     const db = ctx.deps.db;
-    const tz = ctx.deps.cfg.TIME_ZONE;
+    const tz = userTz(ctx);
     const requested = ctx.query.get('date') ?? '';
     const date = isValidDate(requested) ? requested : todayIn(tz, ctx.deps.now());
     // "Choose a date" calendar: ?cal=YYYY-MM opens it on that month.
@@ -225,7 +226,7 @@ export function dashboardRoutes(r: Router): void {
 
   /** Date range from ?from&to (local dates), defaulting to this month; at most one year. */
   const incomeRange = (ctx: Ctx) => {
-    const today = todayIn(ctx.deps.cfg.TIME_ZONE, ctx.deps.now());
+    const today = todayIn(userTz(ctx), ctx.deps.now());
     let from = ctx.query.get('from') ?? '';
     let to = ctx.query.get('to') ?? '';
     if (!isValidDate(from)) from = `${today.slice(0, 7)}-01`;
@@ -359,7 +360,7 @@ export function dashboardRoutes(r: Router): void {
     if (!user) return;
     if (!(await getOwnDoctor(ctx.deps.db, user.id)).show_income) return redirect(ctx, href(ctx, '/dashboard/profile', { error: 'dash.incomeIsOff' }));
     const { today, from, to } = incomeRange(ctx);
-    const [doctor, report] = await Promise.all([getOwnDoctor(ctx.deps.db, user.id), incomeReport(ctx.deps.db, user.id, from, to, ctx.deps.cfg.TIME_ZONE)]);
+    const [doctor, report] = await Promise.all([getOwnDoctor(ctx.deps.db, user.id), incomeReport(ctx.deps.db, user.id, from, to, userTz(ctx))]);
     sendHtml(ctx, 200, incomePage(ctx, doctor, report, { today, notice: ok(ctx) }));
   });
 
@@ -367,7 +368,7 @@ export function dashboardRoutes(r: Router): void {
     const user = requireDoctor(ctx);
     if (!user) return;
     const { from, to } = incomeRange(ctx);
-    const tz = ctx.deps.cfg.TIME_ZONE;
+    const tz = userTz(ctx);
     const report = await incomeReport(ctx.deps.db, user.id, from, to, tz);
     const t = ctx.t;
     const csv = toCsv([
@@ -404,7 +405,7 @@ export function dashboardRoutes(r: Router): void {
     if (doctor.verification_status !== 'approved' || !clinics.length) return redirect(ctx, href(ctx, '/dashboard', { error: 'cbook.notApproved' }));
     const source = req.fromId ? await followUpSource(db, user.id, req.fromId) : null;
     const clinic = clinics.find((c) => c.id === req.clinicId) ?? clinics.find((c) => c.id === source?.clinicId) ?? clinics[0]!;
-    const today = todayIn(ctx.deps.cfg.TIME_ZONE, ctx.deps.now());
+    const today = todayIn(userTz(ctx), ctx.deps.now());
     const date = clampClinicDate(req.date, today);
     const [slots, services, open] = await Promise.all([
       clinicSlots(ctx.deps, db, user.id, clinic.id, date),
@@ -458,7 +459,7 @@ export function dashboardRoutes(r: Router): void {
       const result = await bookByClinic(ctx.deps, user, input, ctx.ip);
       if ('errors' in result) return renderClinicBook(ctx, user, back, { values, errors: result.errors }, 422);
       const day = new Date(startRaw);
-      redirect(ctx, href(ctx, '/dashboard', { date: todayIn(ctx.deps.cfg.TIME_ZONE, day), ok: 'clinicBooked' }));
+      redirect(ctx, href(ctx, '/dashboard', { date: todayIn(userTz(ctx), day), ok: 'clinicBooked' }));
     } catch (e) {
       if (!(e instanceof DomainError)) throw e;
       const key = isMessageKey(e.messageKey) ? e.messageKey : 'booking.slotUnavailable';
@@ -540,7 +541,7 @@ export function dashboardRoutes(r: Router): void {
     const period = isPeriod(p) ? p : '90d';
     const [doctor, data] = await Promise.all([
       getOwnDoctor(ctx.deps.db, user.id),
-      doctorInsights(ctx.deps.db, user.id, period, ctx.deps.now(), ctx.deps.cfg.TIME_ZONE),
+      doctorInsights(ctx.deps.db, user.id, period, ctx.deps.now(), userTz(ctx)),
     ]);
     sendHtml(ctx, 200, insightsPage(ctx, doctor, data));
   });

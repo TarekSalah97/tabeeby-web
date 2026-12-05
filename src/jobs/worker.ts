@@ -1,4 +1,5 @@
 import type { Deps } from '../http/context.js';
+import { tzOf } from '../domain/country.js';
 import { deliverPending } from '../services/outbox.js';
 import { translator, formatTime, type Locale } from '../i18n/index.js';
 import { log, errorFields } from '../log.js';
@@ -20,21 +21,22 @@ export async function queueReminders(deps: Deps): Promise<number> {
     // Skip the 24h reminder for bookings made less than 24h ahead (they just got a confirmation).
     const minLead = kind === '24h' ? "and a.created_at < a.starts_at - interval '20 hours'" : "and a.created_at < a.starts_at - interval '90 minutes'";
     await deps.db.transaction(async (tx) => {
-      const { rows } = await tx.query<{ starts_at: Date; phone: string; locale: Locale; doctor: string; clinic: string }>(
+      const { rows } = await tx.query<{ starts_at: Date; phone: string; locale: Locale; doctor: string; clinic: string; country: string }>(
         `with due as (
            update appointments a set ${column} = now()
             where a.status = 'confirmed' and a.${column} is null
               and a.starts_at > now() and a.starts_at <= now() + ${window} ${minLead}
            returning a.patient_id, a.walk_in_phone, a.doctor_id, a.clinic_id, a.starts_at)
          select due.starts_at, coalesce(p.phone_e164, due.walk_in_phone) as phone, coalesce(p.preferred_locale, 'ar') as locale,
-                du.full_name as doctor, c.name as clinic
-           from due left join users p on p.id = due.patient_id join users du on du.id = due.doctor_id join clinics c on c.id = due.clinic_id`,
+                du.full_name as doctor, c.name as clinic, dd.country_code as country
+           from due left join users p on p.id = due.patient_id join users du on du.id = due.doctor_id join clinics c on c.id = due.clinic_id
+           join doctors dd on dd.user_id = due.doctor_id`,
       );
       for (const r of rows) {
         const t = translator(r.locale);
         await tx.query('insert into notification_outbox (to_phone, body) values ($1, $2)', [
           r.phone,
-          t(kind === '24h' ? 'sms.reminder24' : 'sms.reminder2', { when: formatTime(r.starts_at, r.locale, deps.cfg.TIME_ZONE), doctor: r.doctor, clinic: r.clinic }),
+          t(kind === '24h' ? 'sms.reminder24' : 'sms.reminder2', { when: formatTime(r.starts_at, r.locale, tzOf(r.country)), doctor: r.doctor, clinic: r.clinic }),
         ]);
       }
       queued += rows.length;
@@ -49,7 +51,7 @@ export async function cleanup(deps: Deps): Promise<void> {
   await deps.db.query("delete from otp_codes where created_at < now() - interval '2 days'");
   // SMS bodies mention doctors and times: keep them only as long as needed for support.
   await deps.db.query("delete from notification_outbox where status <> 'pending' and created_at < now() - interval '30 days'");
-  await expireOldEntries(deps.db, deps.cfg.TIME_ZONE, deps.now());
+  await expireOldEntries(deps.db, deps.now());
   // Codes (and the booking details waiting on them) are not needed once used or expired.
   await deps.db.query("delete from email_codes where created_at < now() - interval '2 days'");
   // Dose history is only needed for a while (ticks shown for recent days).

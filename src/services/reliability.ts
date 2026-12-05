@@ -1,4 +1,5 @@
 import type { Deps } from '../http/context.js';
+import { doctorTz } from './country.js';
 import type { Queryable } from '../db/db.js';
 import { isUniqueViolation } from '../db/db.js';
 import type { Config } from '../config.js';
@@ -105,7 +106,7 @@ export async function bookingsOnDay(db: Queryable, doctorId: string, date: strin
  */
 export async function cancelDay(deps: Deps, doctor: SessionUser, date: string, rawReason: string, ip: string): Promise<number> {
   if (doctor.role !== 'doctor') throw notFound();
-  const tz = deps.cfg.TIME_ZONE;
+  const tz = await doctorTz(deps.db, doctor.id);
   const today = todayIn(tz, deps.now());
   if (!isValidDate(date) || date < today || date > addDays(today, 90)) throw new DomainError('dayoff.dateInvalid');
   const reason = rawReason.trim();

@@ -1,4 +1,5 @@
 import { html, attrIf, type SafeHtml } from '../html.js';
+import { userTz } from '../../http/context.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
@@ -37,7 +38,7 @@ export function incomePage(
   r: IncomeReport,
   o: { today: string; notice?: { kind: 'success' | 'error'; key: MessageKey } },
 ): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const monthStart = `${o.today.slice(0, 7)}-01`;
   const presets: { label: MessageKey; from: string; to: string }[] = [
     { label: 'common.today', from: o.today, to: o.today },
@@ -102,7 +103,7 @@ export function incomePage(
 }
 
 export function receiptPage(ctx: Ctx, r: Receipt, back: string): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const body = html`<div class="container page narrow stack">
     <div class="row-between no-print">
       <a class="back-link" href="${back}">${ctx.t('common.back')}</a>

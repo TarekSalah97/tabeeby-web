@@ -1,4 +1,6 @@
 import type { Deps } from '../http/context.js';
+import { doctorCountry } from './country.js';
+import { tzOf } from '../domain/country.js';
 import type { Queryable } from '../db/db.js';
 import { isExclusionViolation, retryOnDeadlock } from '../db/db.js';
 import type { SessionUser } from '../auth/sessions.js';
@@ -51,7 +53,7 @@ export async function clinicSlots(deps: Deps, db: Queryable, doctorId: string, c
   const now = deps.now();
   const slots = await slotsForDoctors(
     db,
-    { TIME_ZONE: deps.cfg.TIME_ZONE, BOOKING_MIN_LEAD_MINUTES: -RUNNING_SLOT_GRACE_MINUTES },
+    { BOOKING_MIN_LEAD_MINUTES: -RUNNING_SLOT_GRACE_MINUTES },
     [doctorId],
     { fromDate: date, days: 1, now, clinicId },
   );
@@ -119,8 +121,10 @@ export async function bookByClinic(deps: Deps, doctor: SessionUser, input: Clini
       const clinic = (await ownActiveClinics(tx, doctor.id)).find((c) => c.id === input.clinicId);
       if (!clinic) throw notFound();
       if (Number.isNaN(input.startsAt.getTime())) throw new DomainError('booking.slotUnavailable');
-      const today = todayIn(deps.cfg.TIME_ZONE, deps.now());
-      const date = toZoned(input.startsAt, deps.cfg.TIME_ZONE).date;
+      const country = await doctorCountry(tx, doctor.id);
+      const tz = tzOf(country);
+      const today = todayIn(tz, deps.now());
+      const date = toZoned(input.startsAt, tz).date;
       if (clampClinicDate(date, today) !== date) throw new DomainError('booking.slotUnavailable');
       // Re-derived from the real schedule: the form only says "this clinic, this start time".
       const slot = (await clinicSlots(deps, tx, doctor.id, clinic.id, date)).find((s) => s.startsAt.getTime() === input.startsAt.getTime());
@@ -144,7 +148,7 @@ export async function bookByClinic(deps: Deps, doctor: SessionUser, input: Clini
       const target: BookingTarget = {
         clinicId: clinic.id, clinicName: clinic.name, clinicAddress: clinic.address, clinicPhone: clinic.phone,
         fee: clinic.fee, followUpFee: clinic.followUpFee, followUpDays: clinic.followUpDays,
-        doctorId: doctor.id, doctorName: doctor.fullName, doctorSlug: '', instapayAddress: null, startsAt: slot.startsAt, endsAt: slot.endsAt,
+        doctorId: doctor.id, doctorName: doctor.fullName, doctorSlug: '', instapayAddress: null, startsAt: slot.startsAt, endsAt: slot.endsAt, country,
       };
       if (patientId) {
         const p = await tx.query<{ phone_e164: string; preferred_locale: Locale; full_name: string; email: string | null }>(
@@ -152,7 +156,7 @@ export async function bookByClinic(deps: Deps, doctor: SessionUser, input: Clini
           [patientId],
         );
         const u = p.rows[0]!;
-        await closeOnBooking(tx, deps.cfg.TIME_ZONE, patientId, clinic.id, slot.startsAt);
+        await closeOnBooking(tx, tz, patientId, clinic.id, slot.startsAt);
         await queueBookedNotices(deps, tx, { phone: u.phone_e164, locale: u.preferred_locale, name: u.full_name, email: u.email }, target);
       } else {
         // A walk-in has no account: an SMS confirmation only (sent once an SMS provider is connected).

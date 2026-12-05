@@ -13,7 +13,7 @@ after(async () => {
   await h.close();
 });
 
-const asUser = (p: { id: string; phone: string }): SessionUser => ({ id: p.id, role: 'patient', fullName: 'P', phone: p.phone, phoneVerified: true, locale: 'en' });
+const asUser = (p: { id: string; phone: string }): SessionUser => ({ id: p.id, role: 'patient', fullName: 'P', phone: p.phone, phoneVerified: true, locale: 'en', country: 'EG' });
 
 test('double booking: 12 patients racing for one slot → exactly one wins', async () => {
   const doctor = await createApprovedDoctor(h.db);

@@ -1,4 +1,5 @@
 import type { Queryable } from '../db/db.js';
+import type { CountryCode } from '../domain/country.js';
 
 export interface Named {
   id: number;
@@ -14,8 +15,10 @@ export interface District extends Named {
   governorate_id: number;
   governorate_en: string;
   governorate_ar: string;
+  country_code: CountryCode;
 }
 export interface Governorate extends Named {
+  country_code: CountryCode;
   /** Its districts / cities, ordered by English name (views re-sort for the reader's language). */
   districts: District[];
 }
@@ -49,12 +52,12 @@ export async function getReference(db: Queryable): Promise<ReferenceData> {
     db.query<Omit<Specialty, 'subspecialties'>>('select id, slug, kind, name_en, name_ar from specialties order by sort, id'),
     db.query<Named & { specialty_id: number }>('select id, slug, specialty_id, name_en, name_ar from subspecialties order by id'),
     db.query<District>(
-      `select d.id, d.slug, d.governorate_id, d.name_en, d.name_ar, g.name_en as governorate_en, g.name_ar as governorate_ar from districts d
+      `select d.id, d.slug, d.governorate_id, d.name_en, d.name_ar, g.name_en as governorate_en, g.name_ar as governorate_ar, g.country_code from districts d
          join governorates g on g.id = d.governorate_id where g.is_active order by g.sort, g.id, d.name_en`,
     ),
     db.query<Named>('select id, slug, name_en, name_ar from insurers order by name_en'),
     db.query<ConditionKeyword>('select term_en, term_ar, specialty_id, subspecialty_id from condition_keywords'),
-    db.query<Named>('select id, slug, name_en, name_ar from governorates where is_active order by sort, id'),
+    db.query<Named & { country_code: CountryCode }>('select id, slug, name_en, name_ar, country_code from governorates where is_active order by sort, id'),
   ]);
   const governorates: Governorate[] = govs.rows.map((g) => ({ ...g, districts: districts.rows.filter((d) => d.governorate_id === g.id) }));
   const specialties: Specialty[] = specs.rows.map((s) => ({ ...s, subspecialties: subs.rows.filter((x) => x.specialty_id === s.id) }));

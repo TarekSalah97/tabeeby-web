@@ -119,7 +119,7 @@ test('doctor joins, is hidden until approved, sets up hours, then runs a visit',
   const slot = await firstSlotStart(anon, d[0]!.slug, 0.5);
   const apptId = await book(
     h.deps,
-    { id: patient.id, role: 'patient', fullName: 'Test Patient', phone: patient.phone, phoneVerified: true, locale: 'ar' },
+    { id: patient.id, role: 'patient', fullName: 'Test Patient', phone: patient.phone, phoneVerified: true, locale: 'ar', country: 'EG' },
     { clinicId: slot.clinic, startsAt: new Date(slot.start), reason: '' },
     'ip',
   );

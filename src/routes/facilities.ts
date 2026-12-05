@@ -4,7 +4,7 @@ import { isPeriod } from '../services/insights.js';
 import { facilityInsightsPage } from '../views/pages/facilityInsights.js';
 import type { Router } from '../http/router.js';
 import type { Ctx } from '../http/context.js';
-import { href, requireUser } from '../http/context.js';
+import { href, requireUser, userTz } from '../http/context.js';
 import { sendHtml, redirect } from '../http/respond.js';
 import { applyDocumentHeaders } from '../http/security.js';
 import { field, fieldAll } from '../http/body.js';
@@ -161,7 +161,7 @@ export function facilityRoutes(r: Router): void {
     const f = await getOwnFacility(ctx.deps.db, user.id);
     const raw = ctx.query.get('period') ?? '90d';
     const period = isPeriod(raw) ? raw : '90d';
-    const args = [ctx.deps.db, user.id, period, ctx.deps.now(), ctx.deps.cfg.TIME_ZONE] as const;
+    const args = [ctx.deps.db, user.id, period, ctx.deps.now(), userTz(ctx)] as const;
     const data = f.kind === 'pharmacy' ? await pharmacyInsights(...args) : await labInsights(...args, f.kind === 'radiology');
     sendHtml(ctx, 200, facilityInsightsPage(ctx, f, data));
   });

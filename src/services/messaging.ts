@@ -1,4 +1,5 @@
 import type { Deps } from '../http/context.js';
+import { doctorTz } from './country.js';
 import type { Queryable } from '../db/db.js';
 import type { SessionUser } from '../auth/sessions.js';
 import { hitRateLimit } from '../auth/rateLimit.js';
@@ -193,7 +194,7 @@ export async function patientThread(deps: Deps, patient: SessionUser, slug: stri
     conversationId: conv?.id ?? null,
     messages: conv ? await messagesOf(db, conv.id) : [],
     eligible: await canPatientMessage(db, patient.id, doctor.id),
-    openNow: isOpenNow(doctor, deps.now(), deps.cfg.TIME_ZONE),
+    openNow: isOpenNow(doctor, deps.now(), await doctorTz(db, doctor.id)),
     blocked: !!conv?.blocked_at,
   };
 }
@@ -234,7 +235,7 @@ export async function sendFromPatient(deps: Deps, patient: SessionUser, slug: st
   const body = cleanBody(raw);
   const doctor = await doctorBySlug(deps.db, slug);
   if (!doctor.enabled) throw new DomainError('msg.notEnabled');
-  if (!isOpenNow(doctor, deps.now(), deps.cfg.TIME_ZONE)) throw new DomainError('msg.closedNow');
+  if (!isOpenNow(doctor, deps.now(), await doctorTz(deps.db, doctor.id))) throw new DomainError('msg.closedNow');
   if (!(await canPatientMessage(deps.db, patient.id, doctor.id))) throw new DomainError('msg.notEligible');
   if (!(await hitRateLimit(deps.db, `msg:${patient.id}:${doctor.id}`, PATIENT_LIMIT.limit, PATIENT_LIMIT.window))) throw tooManyRequests();
   await deps.db.transaction(async (tx) => {
@@ -305,7 +306,7 @@ export async function messageButtonState(deps: Deps, patientId: string, doctorId
   );
   const h = rows[0] ? hoursOf(rows[0]) : null;
   if (!h?.enabled || !(await canPatientMessage(deps.db, patientId, doctorId))) return 'hidden';
-  return isOpenNow(h, deps.now(), deps.cfg.TIME_ZONE) ? 'open' : 'closed';
+  return isOpenNow(h, deps.now(), await doctorTz(deps.db, doctorId)) ? 'open' : 'closed';
 }
 
 /** The one-click on/off switch for patient messages (days and hours stay as they are). */

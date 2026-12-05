@@ -1,4 +1,6 @@
 import type { OrderPart } from '../../services/orderResults.js';
+import type { CountryCode } from '../../domain/country.js';
+import { userTz } from '../../http/context.js';
 import { formatEgyptPhone, allPhones, phonesForForm } from '../../domain/branchPhones.js';
 import type { DoctorLabSet } from '../../services/labSets.js';
 import { BUILT_IN_LAB_SETS } from '../../domain/labPrep.js';
@@ -45,7 +47,7 @@ function textArea(ctx: Ctx, o: { name: string; label: string; value?: string | n
   </div>`;
 }
 
-const today = (ctx: Ctx) => todayIn(ctx.deps.cfg.TIME_ZONE, ctx.deps.now());
+const today = (ctx: Ctx) => todayIn(userTz(ctx), ctx.deps.now());
 
 /** In Arabic a middle dot next to Arabic-Indic digits looks like a zero ("٢ · أدوية" reads as ٢٠), so use a dash. */
 const sep = (ctx: Ctx) => (ctx.locale === 'ar' ? ' – ' : ' · ');
@@ -92,7 +94,7 @@ export function patientsListPage(ctx: Ctx, doctor: OwnDoctor, list: RecordListIt
               <span class="stack-sm"><strong>${r.full_name}</strong>
                 <span class="muted">${[patientFacts(ctx, r), r.phone_e164 ? formatEgyptMobile(r.phone_e164) : ''].filter(Boolean).join(sep(ctx))}</span></span>
               <span class="stack-sm record-row-end">
-                <span class="muted">${r.last_visit_at ? ctx.t('records.lastVisit', { date: formatDate(r.last_visit_at, ctx.locale, ctx.deps.cfg.TIME_ZONE) }) : ctx.t('records.noVisits')}</span>
+                <span class="muted">${r.last_visit_at ? ctx.t('records.lastVisit', { date: formatDate(r.last_visit_at, ctx.locale, userTz(ctx)) }) : ctx.t('records.noVisits')}</span>
                 ${r.patient_user_id ? html`<span class="chip status-confirmed">${ctx.t('records.onTabeeby')}</span>` : html`<span class="chip status-completed">${ctx.t('records.walkIn')}</span>`}
               </span></a></li>`,
           )}</ul>`
@@ -134,10 +136,10 @@ function recordFields(ctx: Ctx, v: Record<string, string>, habits: string[], err
     </fieldset>`;
 }
 
-export function recordValuesFrom(r: PatientRecord): Record<string, string> {
+export function recordValuesFrom(r: PatientRecord, country: CountryCode = 'EG'): Record<string, string> {
   return {
     fullName: r.full_name,
-    phone: phonesForForm(r.phone_e164, r.extra_phones),
+    phone: phonesForForm(r.phone_e164, r.extra_phones, country),
     dateOfBirth: r.date_of_birth ?? '',
     sex: r.sex ?? '',
     occupation: r.occupation ?? '',
@@ -157,7 +159,7 @@ export function newRecordPage(
   o: { values: Record<string, string>; habits: string[]; errors?: FieldErrors; appointment?: Extract<AppointmentFile, { kind: 'new' }>; linkError?: MessageKey; samePhone?: PhoneFile[] },
 ): SafeHtml {
   const appt = o.appointment;
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const content = html`
     <a href="${href(ctx, '/dashboard/patients')}">← ${ctx.t('records.title')}</a>
     <div><h1>${ctx.t(appt ? 'records.newFromAppt' : 'records.newWalkIn')}</h1>
@@ -168,7 +170,7 @@ export function newRecordPage(
           <h2>${ctx.t('records.linkTitle')}</h2>
           <p class="muted">${ctx.t('records.linkLead', { phone: formatEgyptMobile(appt.patientPhone) })}</p>
           <ul class="appt-list">${appt.walkIns.map(
-            (w) => html`<li class="appt-row"><span><strong>${w.full_name}</strong> <span class="muted">· ${ctx.t('records.created', { date: formatDate(w.created_at, ctx.locale, ctx.deps.cfg.TIME_ZONE) })}</span></span>
+            (w) => html`<li class="appt-row"><span><strong>${w.full_name}</strong> <span class="muted">· ${ctx.t('records.created', { date: formatDate(w.created_at, ctx.locale, userTz(ctx)) })}</span></span>
               <form method="post" action="${href(ctx, `/dashboard/patients/${w.id}/link`)}">${csrfField(ctx)}
                 <input type="hidden" name="appointment" value="${appt.appointmentId}">
                 <button class="btn btn-outline btn-sm" type="submit">${ctx.t('records.linkThis')}</button></form></li>`,
@@ -251,7 +253,7 @@ function linkPanel(ctx: Ctx, r: PatientRecord, link?: { owner: { name: string; p
  * screen (tap to open it full size and zoom), older sheets as thumbnails, and a quick add.
  */
 function historySection(ctx: Ctx, recordId: string, photos: HistoryPhoto[], shownId?: string): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const shown = photos.find((p) => p.id === shownId) ?? photos[0];
   const src = (p: HistoryPhoto) => href(ctx, `/dashboard/history-photos/${p.id}`);
   const alt = (p: HistoryPhoto) => ctx.t('hist.alt', { date: formatDateTime(p.created_at, ctx.locale, tz) });
@@ -287,7 +289,7 @@ export function recordPage(
   link?: { owner: { name: string; phone: string }; code: string },
   history?: { photos: HistoryPhoto[]; shown?: string },
 ): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const phone = r.phone_e164 ?? r.account_phone;
   const historyBlock = historySection(ctx, r.id, history?.photos ?? [], history?.shown);
   const historyFirst = doctor.paper_history;
@@ -625,7 +627,7 @@ function voidForm(ctx: Ctx, action: string, idPrefix: string, label: MessageKey)
 
 function voidedNote(ctx: Ctx, o: { status: string; void_reason: string | null; voided_at: Date | null }): SafeHtml {
   return o.status === 'voided'
-    ? html`<p class="voided-note">${ctx.t('rx.voided', { date: formatDateTime(o.voided_at!, ctx.locale, ctx.deps.cfg.TIME_ZONE) })} — ${o.void_reason ?? ''}</p>`
+    ? html`<p class="voided-note">${ctx.t('rx.voided', { date: formatDateTime(o.voided_at!, ctx.locale, userTz(ctx)) })} — ${o.void_reason ?? ''}</p>`
     : html``;
 }
 
@@ -651,7 +653,7 @@ export function visitPage(
     orderResults?: Map<string, OrderPart['request']>;
   },
 ): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   // Doctors who write on paper see the photo of the visit's notes first.
   const paper = doctor.paper_history;
   const hasTyped = [v.chief_complaint, v.history, v.examination, v.diagnosis, v.plan].some((x) => !!x);
@@ -796,7 +798,7 @@ ${Array.isArray(body)
 function sheetHeader(ctx: Ctx, h: PrintHeader, ref: ReferenceData, kind: MessageKey): SafeHtml {
   const spec = ref.specialtyById.get(h.specialty_id);
   const title = ctx.locale === 'ar' ? h.doctor_title_ar : h.doctor_title_en;
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   return html`<header class="sheet-head">
     <div class="stack-sm">
       <strong class="sheet-doctor"><bdi>${doctorName(ctx, h.doctor_name)}</bdi></strong>
@@ -874,7 +876,7 @@ export function labOrderPrintPage(ctx: Ctx, ref: ReferenceData, h: PrintHeader, 
 
 /** "Tabeeby visits": recent visits by patients who booked through Tabeeby, to add to their record. */
 export function quickListPage(ctx: Ctx, doctor: OwnDoctor, visits: QuickVisit[], notice?: { kind: 'success' | 'error'; key: MessageKey }): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const content = html`
     <div class="stack-sm"><h1>${ctx.t('quick.title')}</h1><p class="muted">${ctx.t('quick.lead', { days: formatNumber(QUICK_WINDOW_DAYS, ctx.locale) })}</p></div>
     ${visits.length
@@ -898,7 +900,7 @@ export function quickAddPage(
   q: QuickVisitDetail,
   o: { rx?: RxFormValues; lab?: LabFormValues; problem?: OrderProblem; error?: MessageKey; medicines: { name: string; form: string }[]; rxForms?: RxForm[]; notice?: { kind: 'success' | 'error'; key: MessageKey } },
 ): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const v = q.visit;
   const activeRx = v ? v.prescriptions.filter((p) => p.status === 'active') : [];
   const activeLab = v ? v.labOrders.filter((l) => l.status === 'active') : [];

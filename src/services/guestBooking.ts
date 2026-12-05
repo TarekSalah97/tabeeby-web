@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { tzOf } from '../domain/country.js';
 import type { Deps } from '../http/context.js';
 import { emailEnabled, smsEnabled } from '../config.js';
 import { isUniqueViolation } from '../db/db.js';
@@ -102,7 +103,7 @@ export async function startGuestBooking(deps: Deps, input: GuestBookingInput): P
           code,
           minutes: EMAIL_CODE_TTL_MINUTES,
           doctor: target.doctorName,
-          when: formatDateTime(target.startsAt, input.locale, deps.cfg.TIME_ZONE),
+          when: formatDateTime(target.startsAt, input.locale, tzOf(target.country)),
         }),
       );
     }

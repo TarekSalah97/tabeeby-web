@@ -255,7 +255,7 @@ export function recordsRoutes(r: Router): void {
     const d = await recordsDoctor(ctx, 'files');
     if (!d) return;
     const record = await getRecord(ctx.deps.db, d.user.id, uuidParam(ctx, 'id'));
-    sendHtml(ctx, 200, editRecordPage(ctx, d.doctor, record, { values: recordValuesFrom(record), habits: record.habits }));
+    sendHtml(ctx, 200, editRecordPage(ctx, d.doctor, record, { values: recordValuesFrom(record, ctx.user?.country), habits: record.habits }));
   });
 
   r.post('/dashboard/patients/:id', async (ctx) => {

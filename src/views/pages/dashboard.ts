@@ -1,4 +1,5 @@
 import { serviceName, type ClinicService } from '../../services/clinicServices.js';
+import { userTz } from '../../http/context.js';
 import { phonesForForm } from '../../domain/branchPhones.js';
 import { orderSchedule, matchesSchedule, foldName, FINISHED, isJustFinished, JUST_FINISHED_MS } from '../../domain/schedule.js';
 
@@ -19,7 +20,7 @@ import type { DoctorDayAppointment } from '../../services/dashboard.js';
 import { nextDoctorAction } from '../../domain/appointmentStatus.js';
 import { addDays, todayIn } from '../../domain/time.js';
 import { formatEgyptMobile } from '../../domain/phone.js';
-import { money } from './public.js';
+import { money, currencyLabel } from './public.js';
 import { markPaidForm, paidChip } from './payments.js';
 import type { PaymentMethod } from '../../services/payments.js';
 import type { ClinicForBooking, FollowUpSource } from '../../services/clinicBooking.js';
@@ -157,7 +158,7 @@ export function todayPage(
   },
 ): SafeHtml {
   const secretary = ctx.user?.role === 'assistant' ? ctx.user.staff : undefined;
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const live = o.appointments.filter((a) => a.status !== 'cancelled');
   const done = live.filter((a) => a.status === 'completed').length;
   const paidOf = (a: DoctorDayAppointment) => o.payments?.get(a.id);
@@ -181,7 +182,7 @@ export function todayPage(
   const viewHref = (v: ScheduleView) => href(ctx, '/dashboard', { date: isToday ? undefined : o.date, show: v === 'all' ? undefined : v });
   const kpiLink = (v: ScheduleView, label: MessageKey, value: number) =>
     html`<a class="kpi kpi-link${show === v ? ' kpi-active' : ''}" href="${viewHref(v)}"${attrIf(show === v, 'aria-current="true"')} data-testid="kpi-${v}"><span>${ctx.t(label)}</span><strong>${n(value)}</strong></a>`;
-  const searchSpace = (a: DoctorDayAppointment) => `${foldName(a.patient_name)} 0${a.patient_phone.replace(/^\+20/, '')}`;
+  const searchSpace = (a: DoctorDayAppointment) => `${foldName(a.patient_name)} ${a.patient_phone.replace(/^\+(?:218|20)/, '0')}`;
 
   const setup =
     !o.clinics.length || !o.rules.length
@@ -364,7 +365,7 @@ function servicesPanel(
       <form method="post" action="${href(ctx, `/dashboard/services/${s.id}`)}" class="svc-form">
         ${csrfField(ctx)}
         ${names(idPrefix, v, errors, false)}
-        ${input(ctx, { idPrefix, name: 'servicePrice', label: ctx.t('svc.price'), value: v['servicePrice'], inputmode: 'numeric', errors, required: true })}
+        ${input(ctx, { idPrefix, name: 'servicePrice', label: ctx.t('svc.price', { cur: currencyLabel(ctx) }), value: v['servicePrice'], inputmode: 'numeric', errors, required: true })}
         <div class="field"><label class="check"><input type="checkbox" name="active" value="yes"${attrIf(v['active'] === 'yes', 'checked')}><span>${ctx.t('svc.active')}</span></label></div>
         <div class="field svc-save"><button class="btn btn-outline btn-sm" type="submit">${ctx.t('svc.save')}</button></div>
       </form>
@@ -380,7 +381,7 @@ function servicesPanel(
     <form method="post" action="${href(ctx, `/dashboard/clinics/${clinic.id}/services`)}" class="svc-form svc-add">
       ${csrfField(ctx)}
       ${names(`n${key}-`, nv, isNew ? o.serviceErrors : undefined, true)}
-      ${input(ctx, { idPrefix: `n${key}-`, name: 'servicePrice', label: ctx.t('svc.price'), value: nv['servicePrice'], inputmode: 'numeric', errors: isNew ? o.serviceErrors : undefined, required: true })}
+      ${input(ctx, { idPrefix: `n${key}-`, name: 'servicePrice', label: ctx.t('svc.price', { cur: currencyLabel(ctx) }), value: nv['servicePrice'], inputmode: 'numeric', errors: isNew ? o.serviceErrors : undefined, required: true })}
       <div class="field svc-save"><button class="btn btn-primary btn-sm" type="submit">${ctx.t('svc.add')}</button></div>
       <p class="hint svc-hint">${ctx.t('svc.namesHint')}</p>
     </form>
@@ -412,7 +413,7 @@ export function clinicsPage(
   };
   const form = (c: ClinicRow | null) => {
     const isTarget = (o.editing ?? null) === (c?.id ?? null);
-    const v = isTarget && o.values ? o.values : c ? { name: c.name, district: String(c.district_id), address: c.address, mapsUrl: c.maps_url ?? '', phone: phonesForForm(c.phone_e164, c.extra_phones), fee: c.fee_egp === null ? '' : String(c.fee_egp), followUpFee: c.follow_up_fee_egp === null ? '' : String(c.follow_up_fee_egp), followUpDays: String(c.follow_up_days), active: c.is_active ? 'yes' : '' } : { active: 'yes', followUpDays: '14' };
+    const v = isTarget && o.values ? o.values : c ? { name: c.name, district: String(c.district_id), address: c.address, mapsUrl: c.maps_url ?? '', phone: phonesForForm(c.phone_e164, c.extra_phones, ctx.user?.country), fee: c.fee_egp === null ? '' : String(c.fee_egp), followUpFee: c.follow_up_fee_egp === null ? '' : String(c.follow_up_fee_egp), followUpDays: String(c.follow_up_days), active: c.is_active ? 'yes' : '' } : { active: 'yes', followUpDays: '14' };
     const errors = isTarget ? o.errors : undefined;
     const idPrefix = c ? `c${c.id.slice(0, 8)}-` : 'new-';
     return html`<form method="post" action="${href(ctx, c ? `/dashboard/clinics/${c.id}` : '/dashboard/clinics')}" class="stack">
@@ -425,8 +426,8 @@ export function clinicsPage(
         </div>
         ${input(ctx, { idPrefix, name: 'address', label: ctx.t('clinics.address'), value: v['address'], errors, maxlength: 300, required: true })}
         ${input(ctx, { idPrefix, name: 'mapsUrl', label: ctx.t('fac.mapsLink'), value: v['mapsUrl'], hint: ctx.t('fac.mapsHint'), inputmode: 'url', maxlength: 500, errors })}
-        ${input(ctx, { idPrefix, name: 'fee', label: ctx.t('clinics.fee'), value: v['fee'], inputmode: 'numeric', hint: ctx.t('clinics.feeOptionalHint'), errors })}
-        ${input(ctx, { idPrefix, name: 'followUpFee', label: ctx.t('clinics.followUpFee'), value: v['followUpFee'], inputmode: 'numeric', hint: ctx.t('clinics.followUpFeeHint'), errors })}
+        ${input(ctx, { idPrefix, name: 'fee', label: ctx.t('clinics.fee', { cur: currencyLabel(ctx) }), value: v['fee'], inputmode: 'numeric', hint: ctx.t('clinics.feeOptionalHint'), errors })}
+        ${input(ctx, { idPrefix, name: 'followUpFee', label: ctx.t('clinics.followUpFee', { cur: currencyLabel(ctx) }), value: v['followUpFee'], inputmode: 'numeric', hint: ctx.t('clinics.followUpFeeHint'), errors })}
         ${input(ctx, { idPrefix, name: 'followUpDays', label: ctx.t('clinics.followUpDays'), value: v['followUpDays'], inputmode: 'numeric', hint: ctx.t('clinics.followUpDaysHint'), errors })}
         ${input(ctx, { idPrefix, name: 'phone', label: ctx.t('clinics.phone'), type: 'tel', value: v['phone'], inputmode: 'tel', hint: ctx.t('phones.hint'), maxlength: 240, errors })}
         <div class="field"><label class="check"><input type="checkbox" name="active" value="yes"${attrIf(v['active'] === 'yes', 'checked')}><span>${ctx.t('clinics.active')}</span></label></div>
@@ -477,7 +478,7 @@ export function hoursPage(
   const ruleErrorText = o.ruleError
     ? ctx.t(o.ruleError.key, o.ruleError.weekday !== undefined ? { day: ctx.t.dynamic(`weekday.${o.ruleError.weekday}`) } : undefined)
     : '';
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const clinicName = (id: string) => clinics.find((c) => c.id === id)?.name ?? '';
   const today = todayIn(tz, ctx.deps.now());
   const content = html`
@@ -674,7 +675,7 @@ export interface ClinicBookView {
 
 /** The clinic books for someone: a phone call, a walk-in, or a follow-up from today's list. Two steps on one page: pick a day, then a time. */
 export function clinicBookPage(ctx: Ctx, doctor: OwnDoctor, v: ClinicBookView): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const values = v.values ?? {};
   const clinic = v.clinics.find((c) => c.id === v.clinicId)!;
   const from = v.source ? { from: v.source.id } : {};
@@ -751,7 +752,7 @@ export function clinicBookPage(ctx: Ctx, doctor: OwnDoctor, v: ClinicBookView): 
             : ''}`
         : html`<div class="form-grid">
             ${input(ctx, { name: 'name', label: ctx.t('cbook.name'), value: values['name'], autocomplete: 'off', maxlength: 120, errors: v.errors, required: true, attrs: dictateAttrs(ctx, 'text', true) })}
-            ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: values['phone'], prefix: '+20', inputmode: 'tel', autocomplete: 'off', errors: v.errors, required: true, attrs: dictateAttrs(ctx, 'digits', true) })}
+            ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: values['phone'], inputmode: 'tel', autocomplete: 'off', errors: v.errors, required: true, attrs: dictateAttrs(ctx, 'digits', true) })}
           </div>
           <fieldset class="stack-sm">
             <legend class="label">${ctx.t('book.visitType')}</legend>

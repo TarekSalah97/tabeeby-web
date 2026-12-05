@@ -15,7 +15,7 @@ import {
   FACILITY_KINDS, offersTests, testGroupsFor, type BranchRow, type FacilityKind, type FacilitySearch, type OwnFacility, type PublicBranch, type PublicFacility,
   type ExtraTest,
 } from '../../services/facilities.js';
-import { money } from './public.js';
+import { money, currencyLabel } from './public.js';
 
 export const KIND_PATH: Record<FacilityKind, string> = { pharmacy: '/pharmacies', lab: '/labs', radiology: '/scan-centres' };
 const kindLabel = (ctx: Ctx, k: FacilityKind) => ctx.t(`fac.kind.${k}` as MessageKey);
@@ -65,7 +65,7 @@ export function facilityJoinPage(ctx: Ctx, o: { values?: Record<string, string>;
         ${input(ctx, { name: 'name', label: ctx.t('facjoin.name'), value: v['name'], hint: ctx.t('facjoin.nameHint'), maxlength: 120, errors: o.errors, required: true })}
         <div data-hide-kind="lab"${attrIf(kind === 'lab', 'hidden')}>${input(ctx, { name: 'licenceNumber', label: ctx.t('facjoin.licenceNumber'), value: v['licenceNumber'], maxlength: 40, errors: o.errors, required: true })}</div>
         ${input(ctx, { name: 'contactName', label: ctx.t('facjoin.contactName'), value: v['contactName'], autocomplete: 'name', maxlength: 120, errors: o.errors, required: true })}
-        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: v['phone'], prefix: '+20', autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('facjoin.phoneHint'), errors: o.errors, required: true })}
+        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: v['phone'], autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('facjoin.phoneHint'), errors: o.errors, required: true })}
         ${input(ctx, { name: 'email', label: ctx.t('join.email'), type: 'email', value: v['email'], autocomplete: 'email', maxlength: 254, errors: o.errors, required: true })}
         ${passwordInput(ctx, { name: 'password', label: ctx.t('auth.password'), autocomplete: 'new-password', hint: ctx.t('auth.passwordHint'), errors: o.errors, required: true })}
       </div>
@@ -178,8 +178,8 @@ export function facilityProfilePage(
   const v = o.values ?? {
     name: f.name,
     description: f.description,
-    phone: phonesForForm(f.phone_e164, f.extra_phones),
-    whatsapp: f.whatsapp_e164 ? formatEgyptMobile(f.whatsapp_e164).replace(/\s/g, '') : '',
+    phone: phonesForForm(f.phone_e164, f.extra_phones, ctx.user?.country),
+    whatsapp: phonesForForm(f.whatsapp_e164, [], ctx.user?.country),
     homeService: f.home_service ? 'yes' : '',
   };
   const steps = [
@@ -308,7 +308,7 @@ export function facilityPricesPage(
             const err = o.errors?.[name];
             return html`<div class="price-row${err ? ' has-error' : ''}">
               <label for="${name}">${ctx.locale === 'ar' ? t.ar : t.en}</label>
-              <span class="input-group small"><input id="${name}" name="${name}" inputmode="numeric" value="${value}" placeholder="—"${attrIf(!!err, 'aria-invalid="true"')}><span class="input-suffix">${ctx.t('fac.egp')}</span></span>
+              <span class="input-group small"><input id="${name}" name="${name}" inputmode="numeric" value="${value}" placeholder="—"${attrIf(!!err, 'aria-invalid="true"')}><span class="input-suffix">${currencyLabel(ctx)}</span></span>
             </div>`;
           })}</div></fieldset>`,
       )}
@@ -323,7 +323,7 @@ export function facilityPricesPage(
               <form method="post" action="${href(ctx, `/facility/extra-tests/${x.id}`)}" class="extra-edit">${csrfField(ctx)}
                 <strong dir="auto" class="extra-name">${x.name}</strong>
                 <span class="input-group small"><label class="sr-only" for="xp-${x.id}">${ctx.t('extra.price')}</label>
-                  <input type="text" id="xp-${x.id}" name="price" inputmode="numeric" value="${x.price_egp}" required><span class="input-suffix">${ctx.t('fac.egp')}</span></span>
+                  <input type="text" id="xp-${x.id}" name="price" inputmode="numeric" value="${x.price_egp}" required><span class="input-suffix">${currencyLabel(ctx)}</span></span>
                 <label class="sr-only" for="xn-${x.id}">${ctx.t('extra.note')}</label>
                 <input type="text" id="xn-${x.id}" name="note" maxlength="200" value="${x.note ?? ''}" placeholder="${ctx.t('extra.note')}" dir="auto">
                 <button class="btn btn-outline btn-sm" type="submit">${ctx.t('extra.save')}</button>
@@ -339,7 +339,7 @@ export function facilityPricesPage(
             <input type="text" id="extraName" name="extraName" maxlength="120" value="${v['extraName'] ?? ''}" placeholder="${ctx.t('extra.namePlaceholder')}" dir="auto" required>
             ${fieldError(ctx, o.errors, 'extraName')}</div>
           <div class="field${o.errors?.['extraPrice'] ? ' has-error' : ''}"><label for="extraPrice">${ctx.t('extra.price')}</label>
-            <span class="input-group"><input type="text" id="extraPrice" name="extraPrice" inputmode="numeric" value="${v['extraPrice'] ?? ''}" required><span class="input-suffix">${ctx.t('fac.egp')}</span></span>
+            <span class="input-group"><input type="text" id="extraPrice" name="extraPrice" inputmode="numeric" value="${v['extraPrice'] ?? ''}" required><span class="input-suffix">${currencyLabel(ctx)}</span></span>
             ${fieldError(ctx, o.errors, 'extraPrice')}</div>
           <div class="field span-all"><label for="extraNote">${ctx.t('extra.note')} <span class="muted">(${ctx.t('common.optional')})</span></label>
             <input type="text" id="extraNote" name="extraNote" maxlength="200" value="${v['extraNote'] ?? ''}" placeholder="${ctx.t('extra.notePlaceholder')}" dir="auto"></div>
@@ -402,7 +402,7 @@ export function facilityListPage(ctx: Ctx, ref: ReferenceData, s: FacilitySearch
                   ${p.branches.length > 1 ? html`<span class="muted small">${ctx.t('fac.branchesCount', { n: formatNumber(p.branches.length, ctx.locale) })}</span>` : ''}</span>
                 ${branch ? html`<span class="muted small" dir="auto">${dist ? placeName(ctx, dist) : ''} · ${branch.address}</span><span class="muted small">${hoursText(ctx, branch)}</span>` : ''}
               </div>
-              ${p.total !== null ? html`<div class="facility-total"><span class="muted small">${ctx.t('fac.total')}</span><strong>${money(ctx, p.total)}</strong></div>` : ''}
+              ${p.total !== null ? html`<div class="facility-total"><span class="muted small">${ctx.t('fac.total')}</span><strong>${money(ctx, p.total, p.country)}</strong></div>` : ''}
             </div>
             ${contactButtons(ctx, p, branch, ref)}
           </li>`;
@@ -437,8 +437,8 @@ export function facilityPublicPage(ctx: Ctx, ref: ReferenceData, p: PublicFacili
     </section>
     ${askedTests.length
       ? html`<section class="panel stack-sm"><h2 class="h3">${ctx.t('fac.yourTests')}</h2>
-          <ul class="price-summary">${asked.map((c) => html`<li><span>${testName(ctx, c)}</span><strong>${money(ctx, p.tests.find((t) => t.code === c)!.price)}</strong></li>`)}
-            <li class="total"><span>${ctx.t('fac.total')}</span><strong>${money(ctx, asked.reduce((sum, c) => sum + p.tests.find((t) => t.code === c)!.price, 0))}</strong></li></ul>
+          <ul class="price-summary">${asked.map((c) => html`<li><span>${testName(ctx, c)}</span><strong>${money(ctx, p.tests.find((t) => t.code === c)!.price, p.country)}</strong></li>`)}
+            <li class="total"><span>${ctx.t('fac.total')}</span><strong>${money(ctx, asked.reduce((sum, c) => sum + p.tests.find((t) => t.code === c)!.price, 0), p.country)}</strong></li></ul>
           ${missing.length ? html`<p class="muted small">${ctx.t('fac.notOffered')} ${missing.map((c) => testName(ctx, c)).join('، ')}</p>` : ''}
           <p class="hint">${ctx.t('fac.pricesNote')}</p></section>`
       : ''}
@@ -459,13 +459,13 @@ export function facilityPublicPage(ctx: Ctx, ref: ReferenceData, p: PublicFacili
     ${p.tests.length
       ? html`<section class="panel stack-sm"><h2 class="h3">${ctx.t('fac.priceList')}</h2>
           <ul class="price-summary">${LAB_TESTS.filter((t) => p.tests.some((x) => x.code === t.code)).map(
-            (t) => html`<li><span>${ctx.locale === 'ar' ? t.ar : t.en}</span><strong>${money(ctx, p.tests.find((x) => x.code === t.code)!.price)}</strong></li>`,
+            (t) => html`<li><span>${ctx.locale === 'ar' ? t.ar : t.en}</span><strong>${money(ctx, p.tests.find((x) => x.code === t.code)!.price, p.country)}</strong></li>`,
           )}</ul><p class="hint">${ctx.t('fac.pricesNote')}</p></section>`
       : ''}
     ${p.extraTests.length
       ? html`<section class="panel stack-sm"><h2 class="h3">${p.tests.length ? ctx.t('extra.publicTitle') : ctx.t('fac.priceList')}</h2>
           <ul class="price-summary">${p.extraTests.map(
-            (x) => html`<li><span><bdi>${x.name}</bdi>${x.note ? html`<br><span class="muted small" dir="auto">${x.note}</span>` : ''}</span><strong>${money(ctx, x.price_egp)}</strong></li>`,
+            (x) => html`<li><span><bdi>${x.name}</bdi>${x.note ? html`<br><span class="muted small" dir="auto">${x.note}</span>` : ''}</span><strong>${money(ctx, x.price_egp, p.country)}</strong></li>`,
           )}</ul></section>`
       : ''}
     <p class="hint">${ctx.t('fac.disclaimer')}</p>

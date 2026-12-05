@@ -1,4 +1,5 @@
 import { html, attrIf, type SafeHtml } from '../html.js';
+import { userTz } from '../../http/context.js';
 import { rxLineText } from './records.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
@@ -44,7 +45,7 @@ function phonePanel(ctx: Ctx, o: { phones: number; vapidKey: string; showNames: 
 }
 
 function doseRow(ctx: Ctx, d: Dose, now: Date): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const late = !d.takenAt && d.dueAt.getTime() < now.getTime() - 30 * 60_000;
   const canTick = d.dueAt.getTime() <= now.getTime() + 2 * 3600_000;
   return html`<li class="dose-row${d.takenAt ? ' taken' : late ? ' late' : ''}" data-testid="dose">
@@ -68,7 +69,7 @@ export function medicinesPage(
   ctx: Ctx,
   o: { doses: Dose[]; reminders: MedicineReminder[]; phones: number; vapidKey: string; showNames: boolean; now: Date; notice?: Notice },
 ): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const today = todayIn(tz, o.now);
   const taken = o.doses.filter((d) => d.takenAt).length;
   const body = html`<div class="container page narrow stack-lg">
@@ -144,7 +145,7 @@ function itemFields(ctx: Ctx, it: SetupItem, first: boolean): SafeHtml {
 }
 
 export function setupPage(ctx: Ctx, rx: RxForSetup, error?: MessageKey): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const firstTime = rx.items.every((i) => !i.reminder);
   const body = html`<div class="container page narrow stack-lg">
     <a href="${href(ctx, '/medicines')}">← ${ctx.t('med.title')}</a>

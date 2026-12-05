@@ -1,4 +1,5 @@
 import { html, attrIf, type SafeHtml } from '../html.js';
+import { userTz } from '../../http/context.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
@@ -24,7 +25,7 @@ export function teamPage(
   members: TeamMember[],
   o: { values?: Record<string, string>; errors?: FieldErrors; invite?: { link: string; name: string; linked?: boolean }; notice?: { kind: 'success' | 'error'; key: MessageKey } } = {},
 ): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const v = o.values ?? {};
   // Profile only: secretaries work the schedule (live queue) only, so there is no access choice.
   const profileOnly = doctor.plan === 'profile';
@@ -73,7 +74,7 @@ export function teamPage(
           ${o.errors && Object.keys(o.errors).length ? errorSummary(ctx, o.errors) : ''}
           <div class="form-grid">
             ${input(ctx, { name: 'fullName', label: ctx.t('team.name'), value: v['fullName'], maxlength: 120, autocomplete: 'off', errors: o.errors, required: true })}
-            ${input(ctx, { name: 'phone', label: ctx.t('team.phone'), type: 'tel', value: v['phone'], prefix: '+20', inputmode: 'tel', autocomplete: 'off', errors: o.errors, required: true })}
+            ${input(ctx, { name: 'phone', label: ctx.t('team.phone'), type: 'tel', value: v['phone'], inputmode: 'tel', autocomplete: 'off', errors: o.errors, required: true })}
           </div>
           ${profileOnly
             ? html`<input type="hidden" name="access" value="schedule">`

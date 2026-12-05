@@ -109,7 +109,7 @@ test('phone / walk-in booking: clinic-only entry, shows on the day, runs through
   assert.match(noTime.body, /Pick a time/);
   const badPhone = await c.post('/en/dashboard/book', { clinic: d.clinicId, date: day, start: slots[0]!, name: 'Amr', phone: '123', visitType: 'new' });
   assert.equal(badPhone.status, 422);
-  assert.match(badPhone.body, /valid Egyptian mobile/);
+  assert.match(badPhone.body, /valid Egyptian or Libyan mobile/);
 
   const ok = await c.post('/en/dashboard/book', { clinic: d.clinicId, date: day, start: slots[0]!, name: 'Amr Walk-in', phone: '0101 234 5678', visitType: 'new', reason: 'Back pain' });
   assert.equal(ok.status, 303);

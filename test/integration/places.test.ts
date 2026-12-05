@@ -12,9 +12,10 @@ after(async () => {
   await h.close();
 });
 
-test('all 27 governorates with their districts; district web names are unique across Egypt', async () => {
+test('all 27 governorates (plus Tripoli and Benghazi in Libya) with their districts; district web names are unique', async () => {
   const ref = await getReference(h.db);
-  assert.equal(ref.governorates.length, 27);
+  assert.equal(ref.governorates.filter((g) => g.country_code === 'EG').length, 27);
+  assert.deepEqual(ref.governorates.filter((g) => g.country_code === 'LY').map((g) => g.slug), ['tripoli', 'benghazi']);
   assert.equal(ref.governorates[0]!.slug, 'alexandria', 'launch city first');
   assert.ok(ref.governorates.every((g) => g.districts.length >= 5), 'every governorate has districts');
   assert.equal(new Set(ref.districts.map((d) => d.slug)).size, ref.districts.length);

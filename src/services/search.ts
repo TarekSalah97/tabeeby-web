@@ -1,4 +1,5 @@
 import type { Deps } from '../http/context.js';
+import { countryOr, type CountryCode } from '../domain/country.js';
 import { allPhones } from '../domain/branchPhones.js';
 import type { Queryable } from '../db/db.js';
 import type { Slot } from '../domain/availability.js';
@@ -30,6 +31,8 @@ export interface DoctorCard {
   subspecialtyIds: number[];
   years: number;
   minFee: number | null;
+  /** The doctor's country: clock and currency of their clinics. */
+  country: CountryCode;
   clinics: { id: string; name: string; districtId: number; address: string; fee: number | null; followUpFee: number | null; followUpDays: number; phone: string | null; phones: string[]; /** Exact location from a map app, when the doctor added one. */ mapsUrl: string | null }[];
   nextSlots: Slot[];
   /** Average of verified reviews; null until the doctor has one. */
@@ -119,8 +122,8 @@ export async function searchDoctors(deps: Deps, f: SearchFilters): Promise<{ car
 export async function loadCards(db: Queryable, ids: string[], now: Date): Promise<DoctorCard[]> {
   if (!ids.length) return [];
   const [docs, clinics, subs, positions, ratings] = await Promise.all([
-    db.query<{ user_id: string; slug: string; full_name: string; title_en: string; title_ar: string; specialty_id: number; photo_updated_at: Date | null }>(
-      `select d.user_id, d.slug, u.full_name, d.title_en, d.title_ar, d.specialty_id, case when d.photo_key is not null then d.photo_updated_at end as photo_updated_at
+    db.query<{ user_id: string; slug: string; full_name: string; title_en: string; title_ar: string; specialty_id: number; photo_updated_at: Date | null; country_code: string }>(
+      `select d.user_id, d.slug, u.full_name, d.title_en, d.title_ar, d.specialty_id, d.country_code, case when d.photo_key is not null then d.photo_updated_at end as photo_updated_at
          from doctors d join users u on u.id = d.user_id where d.user_id = any($1::uuid[])`,
       [ids],
     ),
@@ -145,6 +148,7 @@ export async function loadCards(db: Queryable, ids: string[], now: Date): Promis
         titleEn: d.title_en,
         titleAr: d.title_ar,
         specialtyId: d.specialty_id,
+        country: countryOr(d.country_code),
         subspecialtyIds: subs.rows.filter((s) => s.doctor_id === d.user_id).map((s) => s.subspecialty_id),
         years: experienceYears(toRanges(positions.get(d.user_id) ?? []), now),
         minFee: own.some((c) => c.fee_egp !== null) ? Math.min(...own.flatMap((c) => (c.fee_egp === null ? [] : [c.fee_egp]))) : null,

@@ -10,6 +10,7 @@ import type { EmailProvider } from '../services/email.js';
 import type { FileStorage } from '../storage/files.js';
 import type { SpecialtyAdvisor } from '../services/symptomChecker.js';
 import { serializeCookie, type CookieOptions } from './cookies.js';
+import { tzOf } from '../domain/country.js';
 import { forbidden } from './errors.js';
 
 export interface Deps {
@@ -89,4 +90,9 @@ export function safeNext(value: string | null | undefined): string | null {
   if (!value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null;
   if (/[\r\n]/.test(value)) return null;
   return value;
+}
+
+/** The time zone the signed-in account works in (its country's), or the site default. */
+export function userTz(ctx: Pick<Ctx, 'user' | 'deps'>): string {
+  return ctx.user ? tzOf(ctx.user.country) : ctx.deps.cfg.TIME_ZONE;
 }

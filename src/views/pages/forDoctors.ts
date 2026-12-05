@@ -69,7 +69,7 @@ export function joinPage(ctx: Ctx, ref: ReferenceData, o: { values?: Record<stri
         <legend>${ctx.t('join.account')}</legend>
         ${input(ctx, { name: 'fullName', label: ctx.t('auth.fullName'), value: str('fullName'), hint: ctx.t('join.fullNameHint'), autocomplete: 'name', maxlength: 120, errors: o.errors, required: true })}
         ${input(ctx, { name: 'email', label: ctx.t('join.emailOptional'), type: 'email', value: str('email'), autocomplete: 'email', inputmode: 'email', maxlength: 254, hint: ctx.t('join.emailOptionalHint'), errors: o.errors })}
-        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: str('phone'), prefix: '+20', autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('auth.phoneHint'), errors: o.errors, required: true })}
+        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: str('phone'), autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('auth.phoneHint'), errors: o.errors, required: true })}
         ${passwordInput(ctx, { name: 'password', label: ctx.t('auth.password'), autocomplete: 'new-password', hint: ctx.t('auth.passwordHint'), errors: o.errors, required: true })}
       </fieldset>
 

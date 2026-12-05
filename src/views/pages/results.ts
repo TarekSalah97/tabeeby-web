@@ -1,4 +1,5 @@
 import { html, attrIf, type SafeHtml } from '../html.js';
+import { userTz } from '../../http/context.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { alert, csrfField, icon } from '../components.js';
@@ -20,7 +21,7 @@ function files(ctx: Ctx, r: ResultToReview): SafeHtml {
 }
 
 function resultCard(ctx: Ctx, r: ResultToReview): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   return html`<li class="hr-card stack-sm" id="res-${r.id}" data-testid="result-to-review">
     <div class="row-between">
       <div class="stack-sm">

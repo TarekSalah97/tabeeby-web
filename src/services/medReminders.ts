@@ -1,4 +1,6 @@
 import type { Deps } from '../http/context.js';
+import { patientTz } from './country.js';
+import { countryOfPhone, tzOf } from '../domain/country.js';
 import type { Queryable } from '../db/db.js';
 import type { MessageKey } from '../i18n/index.js';
 import { translator, formatTime, type Locale } from '../i18n/index.js';
@@ -149,7 +151,7 @@ export interface SetupInput {
 
 /** Turns reminders on / off / changes them for the medicines of one prescription. */
 export async function saveReminders(deps: Deps, patientId: string, rxId: string, input: SetupInput[], ip: string): Promise<MessageKey | null> {
-  const tz = deps.cfg.TIME_ZONE;
+  const tz = await patientTz(deps.db, patientId);
   const now = deps.now();
   const rx = await prescriptionForSetup(deps.db, patientId, rxId, tz, now);
   const today = todayIn(tz, now);
@@ -229,7 +231,7 @@ export async function dosesForDay(db: Queryable, patientId: string, date: string
 export async function markDose(deps: Deps, patientId: string, reminderId: string, dueIso: string, taken: boolean): Promise<MessageKey | null> {
   const due = new Date(dueIso);
   if (Number.isNaN(due.getTime())) return 'med.err.dose';
-  const tz = deps.cfg.TIME_ZONE;
+  const tz = await patientTz(deps.db, patientId);
   const r = (await listReminders(deps.db, patientId)).find((x) => x.id === reminderId);
   if (!r) throw notFound();
   if (!dosesOn(r, toZoned(due, tz).date, tz).some((d) => d.getTime() === due.getTime())) return 'med.err.dose';
@@ -310,19 +312,20 @@ const CATCH_UP_MS = 15 * 60_000;
  */
 export async function sendDueReminders(deps: Deps): Promise<number> {
   if (!deps.push) return 0;
-  const tz = deps.cfg.TIME_ZONE;
   const now = deps.now();
   const from = new Date(now.getTime() - CATCH_UP_MS);
-  const today = todayIn(tz, now);
-  const { rows } = await deps.db.query<ReminderRow & { patient_id: string; locale: Locale; show_names: boolean }>(
-    `${REMINDER_SELECT.replace('select m.id,', 'select m.patient_id, u.preferred_locale as locale, u.reminder_show_names as show_names, m.id,')}
+  // Each patient's doses follow their own clock (their phone number's country).
+  const today = todayIn(tzOf('EG'), now);
+  const { rows } = await deps.db.query<ReminderRow & { patient_id: string; locale: Locale; show_names: boolean; phone: string }>(
+    `${REMINDER_SELECT.replace('select m.id,', 'select m.patient_id, u.preferred_locale as locale, u.reminder_show_names as show_names, u.phone_e164 as phone, m.id,')}
        join users u on u.id = m.patient_id and u.status = 'active'
       where m.is_active and m.start_date <= $1::date + 1 and (m.end_date is null or m.end_date >= $1::date - 1)
         and exists (select 1 from push_subscriptions s where s.user_id = m.patient_id)`,
     [today],
   );
-  const groups = new Map<string, { patientId: string; locale: Locale; showNames: boolean; dueAt: Date; items: string[] }>();
+  const groups = new Map<string, { patientId: string; locale: Locale; showNames: boolean; dueAt: Date; items: string[]; tz: string }>();
   for (const r of rows) {
+    const tz = tzOf(countryOfPhone(r.phone));
     for (const dueAt of dueBetween(toReminder(r), from, now, tz)) {
       const claimed = await deps.db.query(
         `insert into medicine_doses (reminder_id, due_at, notified_at) values ($1, $2, $3) on conflict do nothing returning reminder_id`,
@@ -330,7 +333,7 @@ export async function sendDueReminders(deps: Deps): Promise<number> {
       );
       if (!claimed.rows.length) continue;
       const key = `${r.patient_id}|${dueAt.toISOString()}`;
-      const g = groups.get(key) ?? { patientId: r.patient_id, locale: r.locale, showNames: r.show_names, dueAt, items: [] };
+      const g = groups.get(key) ?? { patientId: r.patient_id, locale: r.locale, showNames: r.show_names, dueAt, items: [], tz };
       g.items.push(r.dose ? `${r.medicine} — ${r.dose}` : r.medicine);
       groups.set(key, g);
     }
@@ -338,7 +341,7 @@ export async function sendDueReminders(deps: Deps): Promise<number> {
   let sent = 0;
   for (const g of groups.values()) {
     const t = translator(g.locale);
-    const time = formatTime(g.dueAt, g.locale, tz);
+    const time = formatTime(g.dueAt, g.locale, g.tz);
     const body = g.showNames ? g.items.join('\n') : t(g.items.length === 1 ? 'med.push.bodyOne' : 'med.push.bodyMany', { n: g.items.length, time });
     try {
       sent += await pushToUser(deps.db, deps.push, g.patientId, {

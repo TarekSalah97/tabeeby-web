@@ -7,6 +7,7 @@ import type { FieldErrors } from '../services/accounts.js';
 import type { District, ReferenceData } from '../services/reference.js';
 import { displayYears } from '../domain/experience.js';
 import { formatEgyptPhone } from '../domain/branchPhones.js';
+import type { CountryCode } from '../domain/country.js';
 import { docField, type DocKind } from '../domain/documents.js';
 import { numberFormatter, collator } from '../i18n/intlCache.js';
 
@@ -279,17 +280,19 @@ export function starRow(ctx: Ctx, rating: number): SafeHtml {
 /** Opens the clinic in Google Maps (the patient's own app on phones). No data is sent from our side. */
 /** "Smouha, Alexandria" / "سموحة، الإسكندرية" — district names repeat across Egypt, so the city goes with them. */
 export function placeName(ctx: Ctx, d: District): string {
-  return ctx.locale === 'ar' ? `${d.name_ar}، ${d.governorate_ar}` : `${d.name_en}, ${d.governorate_en}`;
+  const city = cityName(ctx, { name_en: d.governorate_en, name_ar: d.governorate_ar, country_code: d.country_code });
+  return ctx.locale === 'ar' ? `${d.name_ar}، ${city}` : `${d.name_en}, ${city}`;
 }
 
-/** For map links: always in English, with the city. */
-export const placeForMaps = (d: District | undefined): string => (d ? `${d.name_en}, ${d.governorate_en}` : '');
+/** For map links: always in English, with the city (and the country outside Egypt). */
+export const placeForMaps = (d: District | undefined): string =>
+  d ? `${d.name_en}, ${d.governorate_en}${d.country_code === 'LY' ? ', Libya' : ''}` : '';
 
 /** Every district, grouped under its governorate (launch city first), sorted in the reader's language. */
 export function districtOptionGroups(ctx: Ctx, ref: ReferenceData, by: 'id' | 'slug'): { group: string; options: Option[] }[] {
   const ar = ctx.locale === 'ar';
   return ref.governorates.map((g) => ({
-    group: ar ? g.name_ar : g.name_en,
+    group: cityName(ctx, g),
     options: g.districts
       .map((d) => ({ value: by === 'id' ? String(d.id) : d.slug, label: ar ? d.name_ar : d.name_en }))
       .sort((a, b) => collator(ar ? 'ar' : 'en').compare(a.label, b.label)),
@@ -298,7 +301,13 @@ export function districtOptionGroups(ctx: Ctx, ref: ReferenceData, by: 'id' | 's
 
 /** The governorates as options (value = slug). */
 export function cityOptions(ctx: Ctx, ref: ReferenceData): Option[] {
-  return ref.governorates.map((g) => ({ value: g.slug, label: ctx.locale === 'ar' ? g.name_ar : g.name_en }));
+  return ref.governorates.map((g) => ({ value: g.slug, label: cityName(ctx, g) }));
+}
+
+/** A governorate's name; Libyan cities say so ("Tripoli, Libya"), Egypt stays unmarked. */
+export function cityName(ctx: Ctx, g: { name_en: string; name_ar: string; country_code: CountryCode }): string {
+  const name = ctx.locale === 'ar' ? g.name_ar : g.name_en;
+  return g.country_code === 'EG' ? name : ctx.t('country.inCountry', { place: name, country: ctx.t(`country.${g.country_code}`) });
 }
 
 export function directionsHref(address: string, district: string): string {

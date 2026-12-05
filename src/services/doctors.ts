@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { doctorTz } from './country.js';
 import { SOCIAL_KINDS, normalizeSocial, type SocialKind } from '../domain/social.js';
 import type { Deps } from '../http/context.js';
 import type { Queryable } from '../db/db.js';
@@ -7,6 +8,7 @@ import type { Locale, MessageKey } from '../i18n/index.js';
 import { normalizeEgyptMobile, normalizeDigits } from '../domain/phone.js';
 import { parsePhoneList } from '../domain/branchPhones.js';
 import { normalizeMapsUrl } from '../domain/mapsLink.js';
+import { countryOfPhone, type CountryCode } from '../domain/country.js';
 import { checkPasswordPolicy, hashPassword } from '../auth/password.js';
 import { hitRateLimit, LIMITS } from '../auth/rateLimit.js';
 import { validatePosition, type PositionRange } from '../domain/experience.js';
@@ -123,9 +125,10 @@ export async function registerDoctor(deps: Deps, input: DoctorSignup): Promise<{
       const slug = `${slugBase(input.fullName)}-${crypto.randomBytes(3).toString('hex')}`;
       await tx.query(
         // The clinic plan comes with patient files switched on.
-        `insert into doctors (user_id, slug, kind, specialty_id, graduation_year, trial_ends_at, plan, records_enabled)
-         values ($1, $2, $3, $4, $5, now() + interval '3 months', $6, $6 = 'clinic')`,
-        [id, slug, input.kind, input.specialtyId, input.graduationYear, input.plan],
+        // The country follows the phone number until the first clinic is added (then its district's).
+        `insert into doctors (user_id, slug, kind, specialty_id, graduation_year, trial_ends_at, plan, records_enabled, country_code)
+         values ($1, $2, $3, $4, $5, now() + interval '3 months', $6, $6 = 'clinic', $7)`,
+        [id, slug, input.kind, input.specialtyId, input.graduationYear, input.plan, countryOfPhone(phone)],
       );
       if (input.subspecialtyIds.length) {
         await tx.query(
@@ -285,11 +288,12 @@ export const parseFee = (raw: string): number => {
 export async function validateClinic(
   db: Queryable,
   input: ClinicInput,
-): Promise<{ errors: FieldErrors; phones: string[]; fee: number | null; followUpFee: number | null; followUpDays: number; mapsUrl: string | null }> {
+): Promise<{ errors: FieldErrors; phones: string[]; fee: number | null; followUpFee: number | null; followUpDays: number; mapsUrl: string | null; country: CountryCode }> {
   const errors: FieldErrors = {};
   const ref = await getReference(db);
   if (input.name.trim().length < 2 || input.name.trim().length > 120) errors['name'] = 'clinics.nameInvalid';
-  if (!ref.districtById.has(input.districtId)) errors['district'] = 'clinics.districtInvalid';
+  const district = ref.districtById.get(input.districtId);
+  if (!district) errors['district'] = 'clinics.districtInvalid';
   if (input.address.trim().length < 5 || input.address.trim().length > 300) errors['address'] = 'clinics.addressInvalid';
   // Empty = the doctor prefers not to show a price ("price at the clinic").
   const fee = input.fee.trim() ? parseFee(input.fee) : null;
@@ -304,15 +308,30 @@ export async function validateClinic(
   const followUpDays = daysDigits === '' ? 14 : /^\d{1,2}$/.test(daysDigits) ? Number(daysDigits) : NaN;
   if (!Number.isInteger(followUpDays) || followUpDays < 1 || followUpDays > 90) errors['followUpDays'] = 'clinics.followUpDaysInvalid';
   // One or more numbers, separated by dashes; the first is the main one.
-  const parsed = parsePhoneList(input.phone);
+  const parsed = parsePhoneList(input.phone, district?.country_code ?? 'EG');
   if (parsed === 'invalid') errors['phone'] = 'fac.phonesInvalid';
   const mapsUrl = normalizeMapsUrl(input.mapsUrl);
   if (mapsUrl === 'invalid') errors['mapsUrl'] = 'fac.mapsInvalid';
-  return { errors, phones: parsed === 'invalid' ? [] : parsed, fee, followUpFee, followUpDays, mapsUrl: mapsUrl === 'invalid' ? null : mapsUrl };
+  return { errors, phones: parsed === 'invalid' ? [] : parsed, fee, followUpFee, followUpDays, mapsUrl: mapsUrl === 'invalid' ? null : mapsUrl, country: district?.country_code ?? 'EG' };
+}
+
+/**
+ * All of one account's clinics (or branches) are in one country, which sets its clock and currency.
+ * True when another of them is in a different country than `country`.
+ */
+export async function hasPlaceInOtherCountry(db: Queryable, table: 'clinics' | 'facility_branches', ownerId: string, exceptId: string | null, country: CountryCode): Promise<boolean> {
+  const owner = table === 'clinics' ? 'doctor_id' : 'facility_id';
+  const { rowCount } = await db.query(
+    `select 1 from ${table} x join districts d on d.id = x.district_id join governorates g on g.id = d.governorate_id
+      where x.${owner} = $1 and ($2::uuid is null or x.id <> $2) and g.country_code <> $3 limit 1`,
+    [ownerId, exceptId, country],
+  );
+  return (rowCount ?? 0) > 0;
 }
 
 export async function saveClinic(deps: Deps, doctorId: string, clinicId: string | null, input: ClinicInput): Promise<FieldErrors> {
-  const { errors, phones, fee, followUpFee, followUpDays, mapsUrl } = await validateClinic(deps.db, input);
+  const { errors, phones, fee, followUpFee, followUpDays, mapsUrl, country } = await validateClinic(deps.db, input);
+  if (!errors['district'] && (await hasPlaceInOtherCountry(deps.db, 'clinics', doctorId, clinicId, country))) errors['district'] = 'country.mixed';
   if (Object.keys(errors).length) return errors;
   const values = [doctorId, input.name.trim(), input.districtId, input.address.trim(), phones[0] ?? null, fee, input.isActive, followUpFee, followUpDays, phones.slice(1), mapsUrl];
   if (clinicId) {
@@ -330,6 +349,7 @@ export async function saveClinic(deps: Deps, doctorId: string, clinicId: string 
       values,
     );
   }
+  await deps.db.query('update doctors set country_code = $2 where user_id = $1 and country_code <> $2', [doctorId, country]);
   return {};
 }
 
@@ -433,7 +453,7 @@ export async function listOwnBlocks(db: Queryable, doctorId: string): Promise<Bl
 export async function addBlock(deps: Deps, doctorId: string, input: { fromDate: string; toDate: string; note: string }): Promise<MessageKey | null> {
   const to = input.toDate || input.fromDate;
   if (!isValidDate(input.fromDate) || !isValidDate(to) || to < input.fromDate) return 'hours.blockInvalid';
-  const tz = deps.cfg.TIME_ZONE;
+  const tz = await doctorTz(deps.db, doctorId);
   const startsAt = zonedToUtc(input.fromDate, '00:00', tz);
   const endsAt = zonedToUtc(addDays(to, 1), '00:00', tz);
   if (endsAt.getTime() - startsAt.getTime() > 366 * 86400_000) return 'hours.blockInvalid';

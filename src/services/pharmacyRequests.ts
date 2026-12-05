@@ -1,4 +1,5 @@
 import type { Deps } from '../http/context.js';
+import type { CountryCode } from '../domain/country.js';
 import type { Queryable } from '../db/db.js';
 import { isUniqueViolation } from '../db/db.js';
 import { normalizeDigits } from '../domain/phone.js';
@@ -40,6 +41,8 @@ export interface PatientPharmacyRequest {
   pharmacy_whatsapp: string | null;
   pharmacy_note: string | null;
   total_egp: number | null;
+  /** The pharmacy's country (currency of the total). */
+  pharmacy_country: CountryCode;
   created_at: Date;
   replied_at: Date | null;
 }
@@ -50,7 +53,7 @@ export async function latestPharmacyRequests(db: Queryable, patientId: string, p
   if (!prescriptionIds.length) return out;
   const { rows } = await db.query<PatientPharmacyRequest & { prescription_id: string }>(
     `select distinct on (q.prescription_id) q.prescription_id, q.id, q.status, q.delivery, f.name as pharmacy_name, f.slug as pharmacy_slug,
-            f.phone_e164 as pharmacy_phone, f.whatsapp_e164 as pharmacy_whatsapp, q.pharmacy_note, q.total_egp, q.created_at, q.replied_at
+            f.phone_e164 as pharmacy_phone, f.whatsapp_e164 as pharmacy_whatsapp, q.pharmacy_note, q.total_egp, f.country_code as pharmacy_country, q.created_at, q.replied_at
        from pharmacy_requests q join facilities f on f.user_id = q.facility_id
       where q.patient_id = $1 and q.prescription_id = any($2::uuid[]) and q.status <> 'cancelled'
       order by q.prescription_id, q.created_at desc`,

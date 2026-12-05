@@ -13,7 +13,9 @@ import { isOpenAt, type OpeningHours } from '../domain/facilityHours.js';
 import { labTest } from '../domain/clinical.js';
 import type { FacilityDocKind } from '../domain/documents.js';
 import { normalizeMapsUrl } from '../domain/mapsLink.js';
-import { parseBranchPhones, parsePhoneList, allPhones } from '../domain/branchPhones.js';
+import { parseBranchPhones, parsePhoneList, allPhones, onePhone } from '../domain/branchPhones.js';
+import { countryOfPhone, countryOr, tzOf, type CountryCode } from '../domain/country.js';
+import { hasPlaceInOtherCountry } from './doctors.js';
 import { publicPhotos, listFacilityPhotos, type FacilityPhoto } from './facilityPhotos.js';
 import { audit } from './audit.js';
 import { enqueueSms } from './outbox.js';
@@ -34,11 +36,11 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const MAX_BRANCHES = 30;
 
-/** Optional landline or mobile, stored as +20…; '' = none. */
-function optionalPhone(raw: string): { value: string | null; ok: boolean } {
+/** Optional landline or mobile, stored as +20… / +218…; '' = none. */
+function optionalPhone(raw: string, country: CountryCode): { value: string | null; ok: boolean } {
   if (!raw.trim()) return { value: null, ok: true };
-  const digits = normalizeDigits(raw).replace(/[\s\-()]/g, '').replace(/^(\+20|0020|0)/, '');
-  return /^\d{8,10}$/.test(digits) ? { value: `+20${digits}`, ok: true } : { value: null, ok: false };
+  const value = onePhone(normalizeDigits(raw).replace(/[\s\-().]/g, ''), country);
+  return value ? { value, ok: true } : { value: null, ok: false };
 }
 
 function slugBase(name: string): string {
@@ -105,8 +107,8 @@ export async function registerFacility(deps: Deps, input: FacilitySignup): Promi
       const id = rows[0]!.id;
       const slug = `${slugBase(name)}-${crypto.randomBytes(3).toString('hex')}`;
       await tx.query(
-        `insert into facilities (user_id, kind, slug, name, licence_number, phone_e164) values ($1, $2, $3, $4, $5, $6)`,
-        [id, kind, slug, name, licence, phone],
+        `insert into facilities (user_id, kind, slug, name, licence_number, phone_e164, country_code) values ($1, $2, $3, $4, $5, $6, $7)`,
+        [id, kind, slug, name, licence, phone, countryOfPhone(phone)],
       );
       await audit(tx, { actorId: id, action: 'facility.signup', entityType: 'facility', entityId: id, metadata: { kind }, ip: input.ip });
       return id;
@@ -166,8 +168,10 @@ export async function updateFacilityProfile(deps: Deps, userId: string, input: F
   const description = input.description.trim();
   if (name.length < 2 || name.length > 120) errors['name'] = 'fac.nameInvalid';
   if (description.length > 1000) errors['description'] = 'fac.descriptionTooLong';
-  const phones = parsePhoneList(input.phone);
-  const whatsapp = optionalPhone(input.whatsapp);
+  const { rows: own } = await deps.db.query<{ country_code: string }>('select country_code from facilities where user_id = $1', [userId]);
+  const country = countryOr(own[0]?.country_code);
+  const phones = parsePhoneList(input.phone, country);
+  const whatsapp = optionalPhone(input.whatsapp, country);
   if (phones === 'invalid') errors['phone'] = 'fac.phonesInvalid';
   if (!whatsapp.ok) errors['whatsapp'] = 'phone.invalid';
   if (Object.keys(errors).length) return errors;
@@ -225,9 +229,11 @@ export async function saveBranch(deps: Deps, facilityId: string, branchId: strin
   const name = input.name.trim();
   const address = input.address.trim();
   if (name.length < 2 || name.length > 120) errors['name'] = 'fac.branchNameInvalid';
-  if (!ref.districtById.has(input.districtId)) errors['district'] = 'clinics.districtInvalid';
+  const district = ref.districtById.get(input.districtId);
+  if (!district) errors['district'] = 'clinics.districtInvalid';
+  else if (await hasPlaceInOtherCountry(deps.db, 'facility_branches', facilityId, branchId, district.country_code)) errors['district'] = 'country.mixed';
   if (address.length < 5 || address.length > 300) errors['address'] = 'clinics.addressInvalid';
-  const phones = parseBranchPhones(input.phone);
+  const phones = parseBranchPhones(input.phone, district?.country_code ?? 'EG');
   if (phones === 'invalid') errors['phone'] = 'fac.phonesInvalid';
   const mapsUrl = normalizeMapsUrl(input.mapsUrl);
   if (mapsUrl === 'invalid') errors['mapsUrl'] = 'fac.mapsInvalid';
@@ -262,6 +268,7 @@ export async function saveBranch(deps: Deps, facilityId: string, branchId: strin
         values,
       );
     }
+    await tx.query('update facilities set country_code = $2 where user_id = $1 and country_code <> $2', [facilityId, district!.country_code]);
     await audit(tx, { actorId: facilityId, action: branchId ? 'facility.branch_update' : 'facility.branch_add', entityType: 'facility', entityId: facilityId, ip });
   });
   return {};
@@ -407,6 +414,8 @@ export interface PublicFacility {
   phones: string[];
   whatsapp: string | null;
   homeService: boolean;
+  /** The place's country: its clock and currency. */
+  country: CountryCode;
   branches: PublicBranch[];
   openNow: boolean;
   /** For a test search: the total price of the asked tests at this place. */
@@ -458,8 +467,8 @@ async function loadPublic(deps: Deps, ids: string[], askedTests: string[] = []):
   if (!ids.length) return [];
   const db = deps.db;
   const [facilities, branches, tests, extras, pics] = await Promise.all([
-    db.query<{ user_id: string; kind: FacilityKind; slug: string; name: string; description: string; phone_e164: string | null; extra_phones: string[]; whatsapp_e164: string | null; home_service: boolean }>(
-      `select user_id, kind, slug, name, description, phone_e164, extra_phones, whatsapp_e164, home_service from facilities where user_id = any($1::uuid[])`,
+    db.query<{ user_id: string; kind: FacilityKind; slug: string; name: string; description: string; phone_e164: string | null; extra_phones: string[]; whatsapp_e164: string | null; home_service: boolean; country_code: string }>(
+      `select user_id, kind, slug, name, description, phone_e164, extra_phones, whatsapp_e164, home_service, country_code from facilities where user_id = any($1::uuid[])`,
       [ids],
     ),
     db.query<BranchRow & { facility_id: string }>(
@@ -477,13 +486,13 @@ async function loadPublic(deps: Deps, ids: string[], askedTests: string[] = []):
     publicPhotos(db, ids),
   ]);
   const now = deps.now();
-  const tz = deps.cfg.TIME_ZONE;
   const byId = new Map(facilities.rows.map((f) => [f.user_id, f]));
   return ids
     .map((id) => byId.get(id))
     .filter((f): f is NonNullable<typeof f> => !!f)
     .map((f) => {
-      const own = branches.rows.filter((b) => b.facility_id === f.user_id).map((b) => ({ ...b, openNow: isOpenAt(hoursOf(b), now, tz) }));
+      const country = countryOr(f.country_code);
+      const own = branches.rows.filter((b) => b.facility_id === f.user_id).map((b) => ({ ...b, openNow: isOpenAt(hoursOf(b), now, tzOf(country)) }));
       const ownTests = tests.rows.filter((t) => t.facility_id === f.user_id).map((t) => ({ code: t.test_code, price: t.price_egp }));
       const asked = ownTests.filter((t) => askedTests.includes(t.code));
       return {
@@ -496,6 +505,7 @@ async function loadPublic(deps: Deps, ids: string[], askedTests: string[] = []):
         phones: allPhones(f.phone_e164, f.extra_phones),
         whatsapp: f.whatsapp_e164,
         homeService: f.home_service,
+        country,
         logo: pics.get(f.user_id)?.logo ?? null,
         photos: pics.get(f.user_id)?.photos ?? [],
         branches: own,

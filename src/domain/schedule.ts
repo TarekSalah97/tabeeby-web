@@ -57,8 +57,8 @@ export function matchesSchedule(q: string, name: string, phoneE164: string): boo
   if (foldName(name).includes(query)) return true;
   const digits = query.replace(/\D/g, '');
   if (digits.length >= 3 && digits.length === query.replace(/\s/g, '').length) {
-    const local = '0' + phoneE164.replace(/^\+20/, '');
-    return local.includes(digits.replace(/^0020|^\+?20/, '0').replace(/^00/, '0')) || phoneE164.includes(digits);
+    const local = phoneE164.replace(/^\+(?:218|20)/, '0');
+    return local.includes(digits.replace(/^(?:00|\+)?(?:218|20)(?=\d{8})/, '0').replace(/^00/, '0')) || phoneE164.includes(digits);
   }
   return false;
 }

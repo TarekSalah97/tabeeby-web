@@ -45,7 +45,7 @@ function steps(ctx: Ctx, stage: QueueStage): SafeHtml {
 
 /** The Talabat-style card: big minutes, expected time, steps, people ahead. */
 export function queueCard(ctx: Ctx, v: LiveVisit, o: { full?: boolean } = {}): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = v.tz;
   const e = v.estimate;
   const waiting = v.isToday && e && (e.stage === 'booked' || e.stage === 'arrived' || e.stage === 'next');
   return html`<section class="queue-card" aria-live="polite" data-testid="queue-card">

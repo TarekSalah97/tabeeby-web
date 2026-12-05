@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { userTz } from '../http/context.js';
 import path from 'node:path';
 import type { Router } from '../http/router.js';
 import type { Ctx } from '../http/context.js';
@@ -44,9 +45,9 @@ export function medicineRoutes(r: Router): void {
     if (!p) return;
     const { db, cfg } = ctx.deps;
     const now = ctx.deps.now();
-    const today = todayIn(cfg.TIME_ZONE, now);
+    const today = todayIn(userTz(ctx), now);
     const [doses, reminders, phones, keys, settings] = await Promise.all([
-      dosesForDay(db, p.id, today, cfg.TIME_ZONE),
+      dosesForDay(db, p.id, today, userTz(ctx)),
       listReminders(db, p.id, { activeOn: today }),
       countSubscriptions(db, p.id),
       vapidKeys(db),
@@ -63,7 +64,7 @@ export function medicineRoutes(r: Router): void {
   r.get('/medicines/setup/:rx', async (ctx) => {
     const p = patient(ctx);
     if (!p) return;
-    const rx = await prescriptionForSetup(ctx.deps.db, p.id, uuidParam(ctx, 'rx'), ctx.deps.cfg.TIME_ZONE, ctx.deps.now());
+    const rx = await prescriptionForSetup(ctx.deps.db, p.id, uuidParam(ctx, 'rx'), userTz(ctx), ctx.deps.now());
     sendHtml(ctx, 200, setupPage(ctx, rx));
   });
 
@@ -72,7 +73,7 @@ export function medicineRoutes(r: Router): void {
     if (!p) return;
     const rxId = uuidParam(ctx, 'rx');
     const { db, cfg } = ctx.deps;
-    const rx = await prescriptionForSetup(db, p.id, rxId, cfg.TIME_ZONE, ctx.deps.now());
+    const rx = await prescriptionForSetup(db, p.id, rxId, userTz(ctx), ctx.deps.now());
     const input: SetupInput[] = rx.items.map((it) => {
       const pos = it.position;
       const daysRaw = formValue(ctx, `days_${pos}`);
@@ -86,7 +87,7 @@ export function medicineRoutes(r: Router): void {
       };
     });
     const problem = await saveReminders(ctx.deps, p.id, rxId, input, ctx.ip);
-    if (problem) return sendHtml(ctx, 422, setupPage(ctx, await prescriptionForSetup(db, p.id, rxId, cfg.TIME_ZONE, ctx.deps.now()), problem));
+    if (problem) return sendHtml(ctx, 422, setupPage(ctx, await prescriptionForSetup(db, p.id, rxId, userTz(ctx), ctx.deps.now()), problem));
     redirect(ctx, href(ctx, '/medicines', { ok: 'medSaved' }));
   });
 
@@ -109,7 +110,7 @@ export function medicineRoutes(r: Router): void {
   r.get('/medicines/calendar.ics', async (ctx) => {
     const p = patient(ctx);
     if (!p) return;
-    const today = todayIn(ctx.deps.cfg.TIME_ZONE, ctx.deps.now());
+    const today = todayIn(userTz(ctx), ctx.deps.now());
     const body = reminderCalendar(await listReminders(ctx.deps.db, p.id, { activeOn: today }), translator(ctx.locale), ctx.deps.now());
     ctx.res.statusCode = 200;
     ctx.res.setHeader('Content-Type', 'text/calendar; charset=utf-8');

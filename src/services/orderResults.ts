@@ -1,4 +1,5 @@
 import { latestPharmacyRequests, type PatientPharmacyRequest } from './pharmacyRequests.js';
+import type { CountryCode } from '../domain/country.js';
 import type { Deps } from '../http/context.js';
 import type { Queryable } from '../db/db.js';
 import { isUniqueViolation } from '../db/db.js';
@@ -281,6 +282,8 @@ export interface CentreChoice {
   name: string;
   slug: string;
   home_service: boolean;
+  /** The centre's country (currency of its prices). */
+  country_code: CountryCode;
   district_en: string | null;
   district_ar: string | null;
   /** How many of the ordered tests the centre lists (built-in tests by code, typed tests by name). */
@@ -298,7 +301,7 @@ export async function centreChoices(db: Queryable, part: OrderPart): Promise<Cen
   const codes = [...new Set(part.items.map((i) => i.test_code).filter((c): c is string => !!c))];
   const names = [...new Set(part.items.map((i) => (i.test_name ? nameKey(i.test_name) : '')).filter(Boolean))];
   const { rows } = await db.query<Omit<CentreChoice, 'offered' | 'total_egp' | 'missing'> & { codes: string[]; code_prices: number[]; names: string[]; name_prices: number[] }>(
-    `select f.user_id, f.name, f.slug, f.home_service, dist.name_en as district_en, dist.name_ar as district_ar,
+    `select f.user_id, f.name, f.slug, f.home_service, f.country_code, dist.name_en as district_en, dist.name_ar as district_ar,
             coalesce(t.codes, '{}') as codes, coalesce(t.prices, '{}') as code_prices,
             coalesce(x.names, '{}') as names, coalesce(x.prices, '{}') as name_prices
        from facilities f join users u on u.id = f.user_id

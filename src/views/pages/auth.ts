@@ -20,7 +20,7 @@ export function loginPage(ctx: Ctx, o: { phone?: string; error?: MessageKey; nex
       <form method="post" action="${href(ctx, '/login')}" class="stack" novalidate>
         ${csrfField(ctx)}
         ${o.next ? html`<input type="hidden" name="next" value="${o.next}">` : ''}
-        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: o.phone, prefix: '+20', autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('auth.phoneHint'), required: true })}
+        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: o.phone, autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('auth.phoneHint'), required: true })}
         ${passwordInput(ctx, { name: 'password', label: ctx.t('auth.password'), autocomplete: 'current-password', required: true })}
         <p class="forgot-link"><a href="${href(ctx, '/forgot-password')}">${ctx.t('reset.forgotLink')}</a></p>
         <button class="btn btn-primary btn-lg btn-block" type="submit">${ctx.t('auth.submitSignIn')}</button>
@@ -43,7 +43,7 @@ export function signupPage(ctx: Ctx, o: { values?: Record<string, string>; error
         ${csrfField(ctx)}
         ${o.next ? html`<input type="hidden" name="next" value="${o.next}">` : ''}
         ${input(ctx, { name: 'fullName', label: ctx.t('auth.fullName'), value: v['fullName'], autocomplete: 'name', maxlength: 120, errors: o.errors, required: true })}
-        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: v['phone'], prefix: '+20', autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('auth.phoneHint'), errors: o.errors, required: true })}
+        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: v['phone'], autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('auth.phoneHint'), errors: o.errors, required: true })}
         ${passwordInput(ctx, { name: 'password', label: ctx.t('auth.password'), autocomplete: 'new-password', hint: ctx.t('auth.passwordHint'), errors: o.errors, required: true })}
         ${consentField(ctx, o.errors)}
         <button class="btn btn-primary btn-lg btn-block" type="submit">${ctx.t('auth.submitSignUp')}</button>

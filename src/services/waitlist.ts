@@ -1,4 +1,6 @@
 import type { Deps } from '../http/context.js';
+import { doctorTz } from './country.js';
+import { tzOf, tzSql } from '../domain/country.js';
 import type { Queryable, Tx } from '../db/db.js';
 import { isUniqueViolation } from '../db/db.js';
 import type { SessionUser } from '../auth/sessions.js';
@@ -48,7 +50,7 @@ export async function joinWaitlist(deps: Deps, patient: SessionUser, clinicId: s
     await deps.db.transaction(async (tx) => {
       // Serialise this patient's waitlist changes so the limit cannot be raced.
       await tx.query('select 1 from users where id = $1 for update', [patient.id]);
-      const today = todayIn(deps.cfg.TIME_ZONE, deps.now());
+      const today = todayIn(await doctorTz(tx, doctorId), deps.now());
       const active = await tx.query<{ n: number }>(
         `select count(*)::int as n from waitlist_entries where patient_id = $1 and status in ('waiting', 'notified') and wanted_date >= $2`,
         [patient.id, today],
@@ -93,27 +95,27 @@ export interface PatientWaitlistEntry {
 }
 
 export async function listPatientWaitlist(deps: Deps, patientId: string): Promise<PatientWaitlistEntry[]> {
-  const today = todayIn(deps.cfg.TIME_ZONE, deps.now());
   return (
     await deps.db.query<PatientWaitlistEntry>(
       `select w.id, to_char(w.wanted_date, 'YYYY-MM-DD') as wanted_date, w.status, w.clinic_id, c.name as clinic_name,
               u.full_name as doctor_name, d.slug as doctor_slug
          from waitlist_entries w join clinics c on c.id = w.clinic_id
          join doctors d on d.user_id = w.doctor_id join users u on u.id = w.doctor_id
-        where w.patient_id = $1 and w.status in ('waiting', 'notified') and w.wanted_date >= $2
+        where w.patient_id = $1 and w.status in ('waiting', 'notified')
+          and w.wanted_date >= ($2::timestamptz at time zone ${tzSql('d.country_code')})::date
         order by w.wanted_date, w.created_at`,
-      [patientId, today],
+      [patientId, deps.now()],
     )
   ).rows;
 }
 
 /** Days this patient is already waiting for at a clinic (to show "You're on the waitlist"). */
 export async function waitingDates(deps: Deps, patientId: string, clinicId: string): Promise<string[]> {
-  const today = todayIn(deps.cfg.TIME_ZONE, deps.now());
   const { rows } = await deps.db.query<{ d: string }>(
-    `select to_char(wanted_date, 'YYYY-MM-DD') as d from waitlist_entries
-      where patient_id = $1 and clinic_id = $2 and status in ('waiting', 'notified') and wanted_date >= $3`,
-    [patientId, clinicId, today],
+    `select to_char(w.wanted_date, 'YYYY-MM-DD') as d from waitlist_entries w join doctors d on d.user_id = w.doctor_id
+      where w.patient_id = $1 and w.clinic_id = $2 and w.status in ('waiting', 'notified')
+        and w.wanted_date >= ($3::timestamptz at time zone ${tzSql('d.country_code')})::date`,
+    [patientId, clinicId, deps.now()],
   );
   return rows.map((r) => r.d);
 }
@@ -124,7 +126,9 @@ export async function waitingDates(deps: Deps, patientId: string, clinicId: stri
  */
 export async function notifyWaitlist(deps: Deps, tx: Tx, appt: { clinic_id: string; starts_at: Date; doctor_name: string; doctor_slug: string }): Promise<number> {
   if (appt.starts_at.getTime() <= deps.now().getTime()) return 0;
-  const date = toZoned(appt.starts_at, deps.cfg.TIME_ZONE).date;
+  const { rows: dc } = await tx.query<{ country_code: string }>('select d.country_code from clinics c join doctors d on d.user_id = c.doctor_id where c.id = $1', [appt.clinic_id]);
+  const tz = tzOf(dc[0]?.country_code);
+  const date = toZoned(appt.starts_at, tz).date;
   const { rows } = await tx.query<{ id: string; phone_e164: string; preferred_locale: Locale }>(
     `update waitlist_entries w set status = 'notified', notified_at = now(), updated_at = now()
        from users p
@@ -139,7 +143,7 @@ export async function notifyWaitlist(deps: Deps, tx: Tx, appt: { clinic_id: stri
       r.phone_e164,
       t('sms.waitlistOpened', {
         doctor: appt.doctor_name,
-        date: formatDate(appt.starts_at, r.preferred_locale, deps.cfg.TIME_ZONE),
+        date: formatDate(appt.starts_at, r.preferred_locale, tz),
         link: `${deps.cfg.PUBLIC_ORIGIN}${r.preferred_locale === 'en' ? '/en' : ''}/doctors/${appt.doctor_slug}?clinic=${appt.clinic_id}&date=${date}`,
       }),
     );
@@ -157,6 +161,12 @@ export async function closeOnBooking(tx: Tx, tz: string, patientId: string, clin
 }
 
 /** Entries for days that have passed are marked expired (housekeeping; reads already ignore them). */
-export async function expireOldEntries(db: Queryable, tz: string, now: Date): Promise<void> {
-  await db.query(`update waitlist_entries set status = 'expired', updated_at = now() where status in ('waiting', 'notified') and wanted_date < $1`, [todayIn(tz, now)]);
+/** Days already over in the clinic's own country. */
+export async function expireOldEntries(db: Queryable, now: Date): Promise<void> {
+  await db.query(
+    `update waitlist_entries w set status = 'expired', updated_at = now() from doctors d
+      where d.user_id = w.doctor_id and w.status in ('waiting', 'notified')
+        and w.wanted_date < ($1::timestamptz at time zone ${tzSql('d.country_code')})::date`,
+    [now],
+  );
 }

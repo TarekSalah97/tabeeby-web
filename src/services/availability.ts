@@ -2,20 +2,40 @@ import type { Queryable } from '../db/db.js';
 import type { Config } from '../config.js';
 import { computeSlots, type Interval, type ScheduleRule, type Slot } from '../domain/availability.js';
 import { todayIn, addDays, zonedToUtc } from '../domain/time.js';
+import { tzOf } from '../domain/country.js';
+
+type SlotOpts = { fromDate?: string; days: number; now: Date; clinicId?: string; ignoreAppointments?: boolean };
 
 /**
- * Loads rules and busy time for several doctors in three queries (no N+1)
- * and computes their bookable slots.
+ * Loads rules and busy time for several doctors (three queries per country, no N+1) and computes
+ * their bookable slots, each on their own country's clock. `fromDate` is a date in that clock.
  */
 export async function slotsForDoctors(
   db: Queryable,
-  cfg: Pick<Config, 'TIME_ZONE' | 'BOOKING_MIN_LEAD_MINUTES'>,
+  cfg: Pick<Config, 'BOOKING_MIN_LEAD_MINUTES'>,
   doctorIds: string[],
-  opts: { fromDate?: string; days: number; now: Date; clinicId?: string; ignoreAppointments?: boolean },
+  opts: SlotOpts,
 ): Promise<Map<string, Slot[]>> {
   const result = new Map<string, Slot[]>();
   if (!doctorIds.length) return result;
-  const tz = cfg.TIME_ZONE;
+  const { rows } = await db.query<{ user_id: string; country_code: string }>('select user_id, country_code from doctors where user_id = any($1::uuid[])', [doctorIds]);
+  const byTz = new Map<string, string[]>();
+  for (const id of doctorIds) {
+    const tz = tzOf(rows.find((r) => r.user_id === id)?.country_code);
+    byTz.set(tz, [...(byTz.get(tz) ?? []), id]);
+  }
+  for (const [tz, ids] of byTz) for (const [id, slots] of await slotsInZone(db, cfg, tz, ids, opts)) result.set(id, slots);
+  return result;
+}
+
+async function slotsInZone(
+  db: Queryable,
+  cfg: Pick<Config, 'BOOKING_MIN_LEAD_MINUTES'>,
+  tz: string,
+  doctorIds: string[],
+  opts: SlotOpts,
+): Promise<Map<string, Slot[]>> {
+  const result = new Map<string, Slot[]>();
   const fromDate = opts.fromDate ?? todayIn(tz, opts.now);
   const windowStart = zonedToUtc(fromDate, '00:00', tz);
   const windowEnd = zonedToUtc(addDays(fromDate, opts.days), '00:00', tz);

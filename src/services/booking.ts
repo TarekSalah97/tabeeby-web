@@ -1,4 +1,5 @@
 import type { Deps } from '../http/context.js';
+import { countryOr, tzOf, type CountryCode } from '../domain/country.js';
 import type { Config } from '../config.js';
 import type { PaymentMethod } from './payments.js';
 import { visitForOnlineBooking, type ClinicPrices, type VisitType, type Visit } from '../domain/visitPricing.js';
@@ -59,6 +60,8 @@ export interface BookingTarget {
   instapayAddress: string | null;
   startsAt: Date;
   endsAt: Date;
+  /** The doctor's country: its clock and currency. */
+  country: CountryCode;
 }
 
 /**
@@ -68,10 +71,10 @@ export interface BookingTarget {
 export async function resolveSlot(deps: Deps, db: Queryable, clinicId: string, startsAt: Date): Promise<BookingTarget> {
   const { rows } = await db.query<{
     clinic_id: string; name: string; address: string; fee_egp: number | null; follow_up_fee_egp: number | null; follow_up_days: number;
-    phone_e164: string | null; doctor_id: string; full_name: string; slug: string; instapay_address: string | null;
+    phone_e164: string | null; doctor_id: string; full_name: string; slug: string; instapay_address: string | null; country_code: string;
   }>(
     `select c.id as clinic_id, c.name, c.address, c.fee_egp, c.follow_up_fee_egp, c.follow_up_days, c.phone_e164,
-            d.user_id as doctor_id, u.full_name, d.slug,
+            d.user_id as doctor_id, u.full_name, d.slug, d.country_code,
             -- Profile-only doctors have no payments screen to confirm InstaPay transfers.
             case when d.plan = 'clinic' then d.instapay_address end as instapay_address
        from clinics c join doctors d on d.user_id = c.doctor_id join users u on u.id = d.user_id
@@ -82,7 +85,8 @@ export async function resolveSlot(deps: Deps, db: Queryable, clinicId: string, s
   if (!c) throw new DomainError('booking.doctorUnavailable');
   if ((await pausedDoctors(db, deps.cfg, [c.doctor_id])).size) throw new DomainError('booking.doctorPaused');
   if (Number.isNaN(startsAt.getTime())) throw new DomainError('booking.slotUnavailable');
-  const date = toZoned(startsAt, deps.cfg.TIME_ZONE).date;
+  const country = countryOr(c.country_code);
+  const date = toZoned(startsAt, tzOf(country)).date;
   const slots = await slotsForDoctors(db, deps.cfg, [c.doctor_id], { fromDate: date, days: 1, now: deps.now(), clinicId });
   const slot = slots.get(c.doctor_id)?.find((s) => s.startsAt.getTime() === startsAt.getTime());
   if (!slot) throw new DomainError('booking.slotUnavailable');
@@ -102,6 +106,7 @@ export async function resolveSlot(deps: Deps, db: Queryable, clinicId: string, s
     instapayAddress: c.instapay_address,
     startsAt: slot.startsAt,
     endsAt: slot.endsAt,
+    country,
   };
 }
 
@@ -154,7 +159,7 @@ export interface BookedNotice {
 export async function queueBookedNotices(deps: Deps, tx: Queryable, to: BookedNotice, target: BookingTarget): Promise<void> {
   const t = translator(to.locale);
   const link = `${deps.cfg.PUBLIC_ORIGIN}${to.locale === 'en' ? '/en' : ''}/appointments`;
-  const when = formatDateTime(target.startsAt, to.locale, deps.cfg.TIME_ZONE);
+  const when = formatDateTime(target.startsAt, to.locale, tzOf(target.country));
   await enqueueSms(tx, to.phone, t('sms.booked', { doctor: target.doctorName, when, clinic: target.clinicName, link }));
   if (to.email) {
     await enqueueEmail(
@@ -192,7 +197,7 @@ export async function book(deps: Deps, patient: SessionUser, req: BookingRequest
         [target.doctorId, target.clinicId, patient.id, target.startsAt, target.endsAt, visit.type, reason || null, visit.fee, visit.serviceId ?? null, visit.serviceName ?? null, visit.serviceNameAr ?? null, payChoice],
       );
       const id = rows[0]!.id;
-      await closeOnBooking(tx, deps.cfg.TIME_ZONE, patient.id, target.clinicId, target.startsAt);
+      await closeOnBooking(tx, tzOf(target.country), patient.id, target.clinicId, target.startsAt);
       // Patients with a confirmed email also get the confirmation by email (works without SMS).
       const mail = await tx.query<{ email: string }>('select email from users where id = $1 and email is not null and email_verified_at is not null', [patient.id]);
       await queueBookedNotices(deps, tx, { phone: patient.phone, locale: patient.locale, name: patient.fullName, email: mail.rows[0]?.email ?? null }, target);
@@ -226,6 +231,8 @@ export interface PatientAppointment {
   district_ar: string;
   doctor_name: string;
   doctor_slug: string;
+  /** The doctor's country: clock and currency of this visit. */
+  doctor_country: CountryCode;
   /** The patient's own rating of this visit, if they left one. */
   my_rating: number | null;
   /** Recorded payment for this visit, if any. */
@@ -242,7 +249,7 @@ export async function listPatientAppointments(db: Queryable, patientId: string):
     await db.query<PatientAppointment>(
       `select a.id, a.starts_at, a.status, a.visit_type, a.service_name, a.service_name_ar, a.fee_egp, a.clinic_id, c.name as clinic_name, c.address as clinic_address, c.maps_url as clinic_maps_url,
               c.phone_e164 as clinic_phone, array_remove(array[c.phone_e164] || c.extra_phones, null) as clinic_phones, dist.name_en as district_en, dist.name_ar as district_ar,
-              u.full_name as doctor_name, d.slug as doctor_slug, r.rating as my_rating,
+              u.full_name as doctor_name, d.slug as doctor_slug, d.country_code as doctor_country, r.rating as my_rating,
               pay.amount_egp as paid_amount, pay.method as paid_method, a.cancelled_by,
               a.pay_choice, a.pay_ref, case when d.plan = 'clinic' then d.instapay_address end as instapay_address
          from appointments a join clinics c on c.id = a.clinic_id join districts dist on dist.id = c.district_id
@@ -278,9 +285,11 @@ export async function changeStatus(
       booked_by: 'patient' | 'doctor';
       doctor_name: string;
       doctor_slug: string;
+      doctor_country: string;
     }>(
       `select a.id, a.clinic_id, a.status, a.starts_at, coalesce(p.phone_e164, a.walk_in_phone) as patient_phone,
-              coalesce(p.preferred_locale, 'ar') as patient_locale, a.booked_by, du.full_name as doctor_name, d.slug as doctor_slug
+              coalesce(p.preferred_locale, 'ar') as patient_locale, a.booked_by, du.full_name as doctor_name, d.slug as doctor_slug,
+              d.country_code as doctor_country
          from appointments a left join users p on p.id = a.patient_id
          join doctors d on d.user_id = a.doctor_id join users du on du.id = a.doctor_id
         where a.id = $1 and ${scope} = $2 for update of a`,
@@ -322,7 +331,7 @@ export async function changeStatus(
         appt.patient_phone,
         t('sms.cancelledByDoctor', {
           doctor: appt.doctor_name,
-          when: formatDateTime(appt.starts_at, appt.patient_locale, deps.cfg.TIME_ZONE),
+          when: formatDateTime(appt.starts_at, appt.patient_locale, tzOf(appt.doctor_country)),
           link: `${deps.cfg.PUBLIC_ORIGIN}${appt.patient_locale === 'en' ? '/en' : ''}/doctors/${appt.doctor_slug}`,
         }),
       );

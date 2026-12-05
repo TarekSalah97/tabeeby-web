@@ -1,4 +1,6 @@
 import { html, attrIf, type SafeHtml } from '../html.js';
+import { money, currencyLabel } from './public.js';
+import { userTz } from '../../http/context.js';
 import { rxFormLabel, rxLineText } from './records.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
@@ -52,12 +54,12 @@ function pharmacyBlock(ctx: Ctx, p: PrescriptionSummary): SafeHtml {
   const q = p.pharmacy;
   const sendBtn = (label: MessageKey) => html`<div><a class="btn btn-primary btn-sm" href="${href(ctx, `/health-record/prescriptions/${p.id}/send`)}">${icon.pill}${ctx.t(label)}</a></div>`;
   if (!q) return sendBtn('rxsend.title');
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   return html`<div class="hr-request stack-sm">
     <div class="row-between"><span>${ctx.t('rxsend.sentTo')} <a href="${href(ctx, `/pharmacies/${q.pharmacy_slug}`)}"><bdi>${q.pharmacy_name}</bdi></a>
       <span class="muted small">${sep(ctx)}${formatFullDateTime(q.replied_at ?? q.created_at, ctx.locale, tz)}</span></span>
       <span class="chip hr-status rx-${q.status}">${ctx.t(`rxsend.status.${q.status}` as MessageKey)}</span></div>
-    ${q.total_egp !== null ? html`<p><strong>${ctx.t('rxsend.total')}:</strong> ${ctx.t('common.egp', { amount: formatNumber(q.total_egp, ctx.locale) })}</p>` : ''}
+    ${q.total_egp !== null ? html`<p><strong>${ctx.t('rxsend.total')}:</strong> ${money(ctx, q.total_egp, q.pharmacy_country)}</p>` : ''}
     ${q.pharmacy_note ? html`<p class="hr-note" dir="auto">${q.pharmacy_note}</p>` : ''}
     ${contactButtons(ctx, q.pharmacy_phone, q.pharmacy_whatsapp)}
     ${q.status === 'sent'
@@ -80,7 +82,7 @@ export function sendToPharmacyPage(
     <a href="${href(ctx, '/health-record')}">← ${ctx.t('hr.title')}</a>
     <div><h1>${ctx.t('rxsend.title')}</h1><p class="muted">${ctx.t('rxsend.lead')}</p></div>
     <section class="panel stack-sm">
-      <span class="muted small">${ctx.t('rxsend.prescribedBy')} <bdi>${rx.doctor_name}</bdi>${sep(ctx)}${formatFullDate(rx.issued_at, ctx.locale, ctx.deps.cfg.TIME_ZONE)}</span>
+      <span class="muted small">${ctx.t('rxsend.prescribedBy')} <bdi>${rx.doctor_name}</bdi>${sep(ctx)}${formatFullDate(rx.issued_at, ctx.locale, userTz(ctx))}</span>
       <ul class="hr-tests">${rx.items.map((it) => html`<li dir="auto"><strong>${it.medicine}</strong>${rxFormLabel(ctx, it.form)}</li>`)}</ul>
     </section>
     ${o.error ? alert('error', ctx.t(o.error)) : ''}
@@ -111,7 +113,7 @@ export function sendToPharmacyPage(
 // ---------------------------------------------------------------- pharmacy side
 
 export function pharmacyInboxPage(ctx: Ctx, f: OwnFacility, list: PharmacyInboxItem[], notice?: { kind: 'success' | 'error'; key: MessageKey }): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const content = html`<div class="stack-sm"><h1>${ctx.t('rxsend.inbox')}</h1><p class="muted">${ctx.t('rxsend.inboxLead')}</p></div>
     ${list.length
       ? html`<ul class="appt-list">${list.map(
@@ -129,7 +131,7 @@ export function pharmacyInboxPage(ctx: Ctx, f: OwnFacility, list: PharmacyInboxI
 }
 
 export function pharmacyRequestPage(ctx: Ctx, f: OwnFacility, r: PharmacyInboxItem & { items: RxItem[] }, notice?: { kind: 'success' | 'error'; key: MessageKey }): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const open = RX_OPEN.includes(r.status);
   const replies = r.delivery ? PHARMACY_REPLIES : PHARMACY_REPLIES.filter((x) => x !== 'out_for_delivery');
   const content = html`<a href="${href(ctx, '/facility/prescriptions')}">← ${ctx.t('rxsend.inbox')}</a>
@@ -150,7 +152,7 @@ export function pharmacyRequestPage(ctx: Ctx, f: OwnFacility, r: PharmacyInboxIt
           <fieldset class="stack-sm"><legend class="label">${ctx.t('rxsend.reply')}</legend>
             ${replies.map((x) => html`<label class="check"><input type="radio" name="status" value="${x}"${attrIf(r.status === x, 'checked')} required> <span>${ctx.t(`rxsend.status.${x}` as MessageKey)}</span></label>`)}
           </fieldset>
-          <div class="field"><label for="total">${ctx.t('rxsend.totalEgp')} <span class="muted">(${ctx.t('common.optional')})</span></label>
+          <div class="field"><label for="total">${ctx.t('rxsend.totalEgp', { cur: currencyLabel(ctx) })} <span class="muted">(${ctx.t('common.optional')})</span></label>
             <input id="total" name="total" inputmode="numeric" maxlength="8" value="${r.total_egp ?? ''}" dir="ltr"></div>
           <div class="field"><label for="reply-note">${ctx.t('rxsend.replyNote')} <span class="muted">(${ctx.t('common.optional')})</span></label>
             <textarea id="reply-note" name="note" rows="3" maxlength="${MAX_PHARMACY_NOTE}">${r.pharmacy_note ?? ''}</textarea>
@@ -161,7 +163,7 @@ export function pharmacyRequestPage(ctx: Ctx, f: OwnFacility, r: PharmacyInboxIt
           ? html`<form method="post" action="${href(ctx, `/facility/prescriptions/${r.id}/done`)}">${csrfField(ctx)}
               <button class="btn btn-outline" type="submit">${ctx.t('rxsend.markDone')}</button></form>`
           : ''}`
-      : html`${r.total_egp !== null ? html`<p><strong>${ctx.t('rxsend.total')}:</strong> ${ctx.t('common.egp', { amount: formatNumber(r.total_egp, ctx.locale) })}</p>` : ''}
+      : html`${r.total_egp !== null ? html`<p><strong>${ctx.t('rxsend.total')}:</strong> ${money(ctx, r.total_egp)}</p>` : ''}
           ${r.pharmacy_note ? html`<p class="hr-note" dir="auto">${r.pharmacy_note}</p>` : ''}`}`;
   return facilityShell(ctx, f, 'prescriptions', content, notice);
 }
@@ -188,7 +190,7 @@ export function prepBlock(ctx: Ctx, items: readonly { test_code: string | null }
 
 /** Requested → received → sample taken / scan done → results ready → reviewed by the doctor. */
 function tracker(ctx: Ctx, section: Section, r: NonNullable<OrderPart['request']>): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const steps: { label: MessageKey; at: Date | null }[] = [
     { label: 'track.sent', at: r.createdAt },
     { label: 'track.received', at: r.receivedAt },
@@ -206,7 +208,7 @@ function tracker(ctx: Ctx, section: Section, r: NonNullable<OrderPart['request']
 }
 
 function partCard(ctx: Ctx, p: OrderPart): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const r = p.request;
   const centreWord: MessageKey = p.section === 'imaging' ? 'hr.scanCentre' : 'hr.lab';
   return html`<li class="hr-card" data-testid="hr-${p.section}">
@@ -254,7 +256,7 @@ function partCard(ctx: Ctx, p: OrderPart): SafeHtml {
 
 /** "Seeing a doctor without booking online?" — the code that lets the doctor send things here. */
 function linkCodeCard(ctx: Ctx, code?: { code: string; expiresAt: Date }): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   return html`<details class="panel link-code-card"${code ? html` open` : ''}>
     <summary><strong>${ctx.t('link.patientTitle')}</strong></summary>
     <p class="small muted">${ctx.t('link.patientLead')}</p>
@@ -278,7 +280,7 @@ export function healthRecordPage(
   notice?: { kind: 'success' | 'error'; key: MessageKey },
   linkCode?: { code: string; expiresAt: Date },
 ): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const counts: Record<HealthTab, number> = { prescriptions: rec.prescriptions.length + rec.paperPhotos.length, lab: rec.lab.length, imaging: rec.imaging.length };
   const label: Record<HealthTab, MessageKey> = { prescriptions: 'hr.tab.prescriptions', lab: 'hr.tab.lab', imaging: 'hr.tab.imaging' };
   const lead: Record<HealthTab, MessageKey> = { prescriptions: 'hr.lead.prescriptions', lab: 'hr.lead.lab', imaging: 'hr.lead.imaging' };
@@ -330,7 +332,7 @@ export function healthRecordPage(
 
 export function sendOrderPage(ctx: Ctx, part: OrderPart, choices: CentreChoice[], kidney: KidneyResult[], error?: MessageKey): SafeHtml {
   const total = part.items.length;
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const comma = ctx.locale === 'ar' ? '، ' : ', ';
   const contrast = part.section === 'imaging' && mayNeedContrast(part.items);
   const centreWord: MessageKey = part.section === 'imaging' ? 'hr.scanCentre' : 'hr.lab';
@@ -348,7 +350,7 @@ export function sendOrderPage(ctx: Ctx, part: OrderPart, choices: CentreChoice[]
               (c, i) => html`<label class="hr-choice"><input type="radio" name="facility" value="${c.user_id}"${attrIf(i === 0, 'checked')} required>
                 <span class="stack-sm"><span class="row-wrap"><strong><bdi>${c.name}</bdi></strong>
                     ${c.offered === total ? html`<span class="chip hr-status hr-ready">${ctx.t('hr.hasAll')}</span>` : ''}
-                    ${c.total_egp !== null ? html`<span class="choice-price">${ctx.t(c.offered === total ? 'hr.totalAll' : 'hr.totalSome', { price: formatNumber(c.total_egp, ctx.locale) })}</span>` : ''}</span>
+                    ${c.total_egp !== null ? html`<span class="choice-price">${ctx.t(c.offered === total ? 'hr.totalAll' : 'hr.totalSome', { price: formatNumber(c.total_egp, ctx.locale), cur: currencyLabel(ctx, c.country_code) })}</span>` : ''}</span>
                   <span class="small muted">${[
                     ctx.locale === 'ar' ? c.district_ar : c.district_en,
                     c.offered < total ? ctx.t('hr.offers', { n: formatNumber(c.offered, ctx.locale), total: formatNumber(total, ctx.locale) }) : null,
@@ -392,7 +394,7 @@ const CENTRE_STATUS: Record<Exclude<RequestStatus, 'cancelled'>, MessageKey> = {
 };
 
 export function centreRequestsPage(ctx: Ctx, f: OwnFacility, list: CentreRequest[], notice?: { kind: 'success' | 'error'; key: MessageKey }): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const content = html`<div class="stack-sm"><h1>${ctx.t('hr.centre.title')}</h1><p class="muted">${ctx.t('hr.centre.lead')}</p></div>
     ${list.length
       ? html`<ul class="appt-list">${list.map(
@@ -410,7 +412,7 @@ export function centreRequestsPage(ctx: Ctx, f: OwnFacility, list: CentreRequest
 }
 
 export function centreRequestPage(ctx: Ctx, f: OwnFacility, r: CentreRequest, notice?: { kind: 'success' | 'error'; key: MessageKey }): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const content = html`<a href="${href(ctx, '/facility/requests')}">← ${ctx.t('hr.centre.title')}</a>
     <div class="stack-sm"><h1><bdi>${r.patient_name}</bdi></h1>
       <p class="muted"><a href="tel:${r.patient_phone}" dir="ltr">${r.patient_phone}</a>${sep(ctx)}${ctx.t('hr.orderedBy')} <bdi>${r.doctor_name}</bdi>${sep(ctx)}${formatFullDate(r.issued_at, ctx.locale, tz)}</p>

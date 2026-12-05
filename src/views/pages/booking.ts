@@ -1,4 +1,6 @@
 import { smsEnabled } from '../../config.js';
+import { tzOf, type CountryCode } from '../../domain/country.js';
+import { userTz } from '../../http/context.js';
 import { callButtons } from '../components.js';
 import { html, attrIf, type SafeHtml } from '../html.js';
 import type { Ctx } from '../../http/context.js';
@@ -24,12 +26,12 @@ import { queueCard } from './queue.js';
  * "What is the visit for?" — shown when the clinic offers services besides the consultation.
  * The consultation option shows the price the server decided (new or follow-up).
  */
-function visitChoice(ctx: Ctx, consult: Visit, services: ClinicService[], chosen: string): SafeHtml {
+function visitChoice(ctx: Ctx, consult: Visit, services: ClinicService[], chosen: string, country: CountryCode): SafeHtml {
   if (!services.length) return html``;
   const option = (value: string, label: string, fee: number | null, note?: string) =>
     html`<label class="visit-option"><input type="radio" name="service" value="${value}"${attrIf(chosen === value, 'checked')}>
       <span class="stack-sm"><strong dir="auto">${label}</strong>${note ? html`<span class="small muted">${note}</span>` : ''}</span>
-      <span class="visit-price">${money(ctx, fee)}</span></label>`;
+      <span class="visit-price">${money(ctx, fee, country)}</span></label>`;
   return html`<fieldset class="stack-sm"><legend class="label">${ctx.t('svc.whatFor')}</legend>
     ${option('', ctx.t(consult.type === 'follow_up' ? 'book.followUp' : 'svc.consultation'), consult.fee, consult.type === 'follow_up' ? ctx.t('svc.followUpNote') : undefined)}
     ${services.map((s) => option(s.id, serviceName(s, ctx.locale), s.price_egp))}
@@ -51,7 +53,7 @@ function payChoice(ctx: Ctx, target: BookingTarget, fee: number | null, chosen: 
     ${option('cash', icon.cash, ctx.t('payopt.cash'), ctx.t('payopt.cashNote'))}
     ${option('card_clinic', icon.card, ctx.t('payopt.card_clinic'), ctx.t('payopt.card_clinicNote'))}
     ${target.instapayAddress && fee !== null
-      ? option('instapay', icon.instapay, ctx.t('payopt.instapay'), ctx.t('payopt.instapayNote', { fee: money(ctx, fee), address: target.instapayAddress }))
+      ? option('instapay', icon.instapay, ctx.t('payopt.instapay'), ctx.t('payopt.instapayNote', { fee: money(ctx, fee, target.country), address: target.instapayAddress }))
       : ''}
     <div class="pay-option disabled" aria-disabled="true"><span class="pay-icon" aria-hidden="true">${icon.wallet}</span>
       <span class="stack-sm"><strong>${ctx.t('payopt.online')}</strong><span class="small muted">${ctx.t('payopt.onlineNote')}</span></span>
@@ -63,7 +65,7 @@ function payChoice(ctx: Ctx, target: BookingTarget, fee: number | null, chosen: 
 /** Price row: the follow-up price is explained so the patient knows why it is lower. */
 function feeRow(ctx: Ctx, target: BookingTarget, visit: { type: VisitType; fee: number | null }): SafeHtml {
   const followUp = visit.type === 'follow_up';
-  return html`<div><dt>${ctx.t(followUp ? 'book.feeFollowUp' : 'book.fee')}</dt><dd>${visit.fee === null ? money(ctx, null) : html`${money(ctx, visit.fee)} · ${ctx.t('doctor.payAtClinic')}`}${
+  return html`<div><dt>${ctx.t(followUp ? 'book.feeFollowUp' : 'book.fee')}</dt><dd>${visit.fee === null ? money(ctx, null) : html`${money(ctx, visit.fee, target.country)} · ${ctx.t('doctor.payAtClinic')}`}${
     followUp ? html`<br><span class="muted small">${ctx.t('book.followUpApplies', { days: target.followUpDays })}</span>` : ''
   }</dd></div>`;
 }
@@ -75,7 +77,7 @@ export function confirmPage(
   o: { error?: MessageKey; reason?: string; services?: ClinicService[]; serviceId?: string; pay?: string },
 ): SafeHtml {
   const services = o.services ?? [];
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = tzOf(target.country);
   const body = html`<div class="container page narrow">
     <div class="panel stack">
       <h1>${ctx.t('book.title')}</h1>
@@ -90,7 +92,7 @@ export function confirmPage(
         ${csrfField(ctx)}
         <input type="hidden" name="clinic" value="${target.clinicId}">
         <input type="hidden" name="start" value="${target.startsAt.toISOString()}">
-        ${visitChoice(ctx, visit, services, o.serviceId ?? '')}
+        ${visitChoice(ctx, visit, services, o.serviceId ?? '', target.country)}
         <div class="field">
           <label for="reason">${ctx.t('book.reason')} <span class="muted">(${ctx.t('common.optional')})</span></label>
           <textarea id="reason" name="reason" maxlength="200" rows="3" aria-describedby="reason-hint">${o.reason ?? ''}</textarea>
@@ -111,7 +113,9 @@ export function appointmentsPage(
   waitlist: PatientWaitlistEntry[],
   o: { notice?: MessageKey; error?: MessageKey; needsPassword?: boolean; issues?: Map<string, { status: 'open' | 'resolved'; note: string | null }>; live?: LiveVisit[] },
 ): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
+  /** Each visit on its clinic's clock. */
+  const at = (a: PatientAppointment) => tzOf(a.doctor_country);
   const now = ctx.deps.now().getTime();
   // Today's visits stay "upcoming" while the patient is still waiting, even after the booked minute has passed.
   const liveIds = new Set((o.live ?? []).map((v) => v.id));
@@ -122,14 +126,14 @@ export function appointmentsPage(
   const district = (a: PatientAppointment) => (ctx.locale === 'ar' ? a.district_ar : a.district_en);
 
   const upcomingRow = (a: PatientAppointment) => html`<li class="appt-card">
-    <div class="appt-when"><strong>${formatDate(a.starts_at, ctx.locale, tz)}</strong><span class="appt-time">${formatTime(a.starts_at, ctx.locale, tz)}</span></div>
+    <div class="appt-when"><strong>${formatDate(a.starts_at, ctx.locale, at(a))}</strong><span class="appt-time">${formatTime(a.starts_at, ctx.locale, at(a))}</span></div>
     <div class="stack-sm">
       <span><a href="${href(ctx, `/doctors/${a.doctor_slug}`)}" dir="auto"><strong>${a.doctor_name}</strong></a> · <span dir="auto">${a.clinic_name}</span></span>
-      <span class="muted" dir="auto">${a.clinic_address} · ${district(a)} · ${a.visit_type !== 'new' ? html`<bdi>${visitLabel(ctx, a)}</bdi> · ` : ''}${money(ctx, a.fee_egp)}</span>
+      <span class="muted" dir="auto">${a.clinic_address} · ${district(a)} · ${a.visit_type !== 'new' ? html`<bdi>${visitLabel(ctx, a)}</bdi> · ` : ''}${money(ctx, a.fee_egp, a.doctor_country)}</span>
       ${a.paid_amount !== null && a.paid_method ? paidChip(ctx, { amount: a.paid_amount, method: a.paid_method }, href(ctx, `/appointments/${a.id}/receipt`)) : ''}
       ${a.pay_choice === 'instapay' && a.paid_amount === null && (a.status === 'confirmed' || a.status === 'arrived')
         ? html`<form method="post" action="${href(ctx, `/appointments/${a.id}/pay-ref`)}" class="pay-ref stack-sm">${csrfField(ctx)}
-            <span class="small"><strong>${ctx.t('payopt.instapay')}</strong> · ${a.instapay_address ? ctx.t('payopt.sendTo', { fee: money(ctx, a.fee_egp), address: a.instapay_address }) : ''}</span>
+            <span class="small"><strong>${ctx.t('payopt.instapay')}</strong> · ${a.instapay_address ? ctx.t('payopt.sendTo', { fee: money(ctx, a.fee_egp, a.doctor_country), address: a.instapay_address }) : ''}</span>
             <div class="row-wrap"><label class="sr-only" for="ref-${a.id}">${ctx.t('payopt.refLabel')}</label>
               <input id="ref-${a.id}" name="ref" maxlength="40" value="${a.pay_ref ?? ''}" placeholder="${ctx.t('payopt.refLabel')}" dir="ltr" autocomplete="off">
               <button class="btn btn-outline btn-sm" type="submit">${ctx.t('payopt.refSave')}</button></div></form>`
@@ -159,13 +163,13 @@ export function appointmentsPage(
 
   const pastRow = (a: PatientAppointment) => html`<li class="appt-row">
     <div class="stack-sm">
-      <strong>${formatDate(a.starts_at, ctx.locale, tz)} · ${formatTime(a.starts_at, ctx.locale, tz)}</strong>
+      <strong>${formatDate(a.starts_at, ctx.locale, at(a))} · ${formatTime(a.starts_at, ctx.locale, at(a))}</strong>
       <span><a href="${href(ctx, `/doctors/${a.doctor_slug}`)}" dir="auto">${a.doctor_name}</a> · <span dir="auto">${a.clinic_name}</span></span>
       <div class="row-wrap">${statusChip(ctx, a.status)}${a.my_rating ? starRow(ctx, a.my_rating) : ''}</div>
       ${a.paid_amount !== null && a.paid_method ? paidChip(ctx, { amount: a.paid_amount, method: a.paid_method }, href(ctx, `/appointments/${a.id}/receipt`)) : ''}
       ${a.pay_choice === 'instapay' && a.paid_amount === null && (a.status === 'confirmed' || a.status === 'arrived')
         ? html`<form method="post" action="${href(ctx, `/appointments/${a.id}/pay-ref`)}" class="pay-ref stack-sm">${csrfField(ctx)}
-            <span class="small"><strong>${ctx.t('payopt.instapay')}</strong> · ${a.instapay_address ? ctx.t('payopt.sendTo', { fee: money(ctx, a.fee_egp), address: a.instapay_address }) : ''}</span>
+            <span class="small"><strong>${ctx.t('payopt.instapay')}</strong> · ${a.instapay_address ? ctx.t('payopt.sendTo', { fee: money(ctx, a.fee_egp, a.doctor_country), address: a.instapay_address }) : ''}</span>
             <div class="row-wrap"><label class="sr-only" for="ref-${a.id}">${ctx.t('payopt.refLabel')}</label>
               <input id="ref-${a.id}" name="ref" maxlength="40" value="${a.pay_ref ?? ''}" placeholder="${ctx.t('payopt.refLabel')}" dir="ltr" autocomplete="off">
               <button class="btn btn-outline btn-sm" type="submit">${ctx.t('payopt.refSave')}</button></div></form>`
@@ -220,7 +224,7 @@ export function appointmentsPage(
 }
 
 export function reviewPage(ctx: Ctx, t: ReviewTarget, o: { error?: MessageKey; rating?: number | null; comment?: string }): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const rating = o.rating ?? t.rating ?? 0;
   const comment = o.comment ?? t.comment ?? '';
   const body = html`<div class="container page narrow">
@@ -256,7 +260,7 @@ export function guestConfirmPage(
   target: BookingTarget,
   o: { values?: Record<string, string>; errors?: FieldErrors; error?: MessageKey; services?: ClinicService[] },
 ): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = tzOf(target.country);
   const v = o.values ?? {};
   const bookUrl = href(ctx, '/book', { doctor: target.doctorSlug, clinic: target.clinicId, start: target.startsAt.toISOString() });
   const hasAccountError = o.errors?.['phone'] === 'guest.phoneHasAccount' || o.errors?.['email'] === 'guest.emailHasAccount';
@@ -285,9 +289,9 @@ export function guestConfirmPage(
         ${csrfField(ctx)}
         <input type="hidden" name="clinic" value="${target.clinicId}">
         <input type="hidden" name="start" value="${target.startsAt.toISOString()}">
-        ${visitChoice(ctx, { type: 'new', fee: target.fee }, o.services ?? [], v['service'] ?? '')}
+        ${visitChoice(ctx, { type: 'new', fee: target.fee }, o.services ?? [], v['service'] ?? '', target.country)}
         ${input(ctx, { name: 'fullName', label: ctx.t('auth.fullName'), value: v['fullName'], autocomplete: 'name', maxlength: 120, errors: o.errors, required: true })}
-        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: v['phone'], prefix: '+20', autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('auth.phoneHint'), errors: o.errors, required: true })}
+        ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: v['phone'], autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('auth.phoneHint'), errors: o.errors, required: true })}
         ${input(ctx, { name: 'email', label: ctx.t('guest.email'), type: 'email', value: v['email'], autocomplete: 'email', inputmode: 'email', hint: ctx.t('guest.emailHint'), maxlength: 254, errors: o.errors, required: true })}
         <div class="field">
           <label for="reason">${ctx.t('book.reason')} <span class="muted">(${ctx.t('common.optional')})</span></label>
@@ -313,7 +317,7 @@ export function guestConfirmPage(
 
 /** Report a problem with a recent visit; an admin reviews it. */
 export function issuePage(ctx: Ctx, t: IssueTarget, o: { values?: { category: string; description: string }; error?: MessageKey }): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   const v = o.values ?? { category: '', description: '' };
   const body = html`<div class="container page narrow">
     <form method="post" action="${href(ctx, `/appointments/${t.id}/issue`)}" class="panel stack" novalidate>

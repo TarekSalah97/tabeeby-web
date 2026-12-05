@@ -1,4 +1,6 @@
 import { sameName } from '../domain/personName.js';
+import { doctorCountry } from './country.js';
+import { tzOf, type CountryCode } from '../domain/country.js';
 import type { Deps } from '../http/context.js';
 import type { Queryable } from '../db/db.js';
 import { isUniqueViolation } from '../db/db.js';
@@ -71,12 +73,12 @@ interface CleanRecord {
   family_history: string | null;
 }
 
-export function validateRecord(input: RecordInput, today: string): { errors: FieldErrors; clean: CleanRecord } {
+export function validateRecord(input: RecordInput, today: string, country: CountryCode = 'EG'): { errors: FieldErrors; clean: CleanRecord } {
   const errors: FieldErrors = {};
   const name = input.fullName.trim().replace(/\s+/g, ' ');
   if (name.length < 2 || name.length > 120) errors['fullName'] = 'records.err.name';
   // Several numbers may be written with dashes; the first mobile becomes the main number.
-  const list = parsePhoneList(input.phone);
+  const list = parsePhoneList(input.phone, country);
   if (list === 'invalid') errors['phone'] = 'fac.phonesInvalid';
   const { main: phone, extra: extraPhones } = mobileFirst(list === 'invalid' ? [] : list);
   let dob: string | null = null;
@@ -266,7 +268,8 @@ export async function createRecord(
   o: { consent: boolean; appointmentId: string | null; newPerson?: boolean },
   ip: string,
 ): Promise<CreateRecordResult> {
-  const { errors, clean } = validateRecord(input, todayIn(deps.cfg.TIME_ZONE, deps.now()));
+  const country = await doctorCountry(deps.db, doctorId);
+  const { errors, clean } = validateRecord(input, todayIn(tzOf(country), deps.now()), country);
   if (!o.consent) errors['consent'] = 'records.err.consent';
   if (Object.keys(errors).length) return { errors };
   return deps.db.transaction(async (tx): Promise<CreateRecordResult> => {
@@ -309,7 +312,8 @@ export async function createRecord(
 }
 
 export async function updateRecord(deps: Deps, doctorId: string, id: string, input: RecordInput, ip: string): Promise<{ errors: FieldErrors } | null> {
-  const { errors, clean } = validateRecord(input, todayIn(deps.cfg.TIME_ZONE, deps.now()));
+  const country = await doctorCountry(deps.db, doctorId);
+  const { errors, clean } = validateRecord(input, todayIn(tzOf(country), deps.now()), country);
   if (Object.keys(errors).length) return { errors };
   await deps.db.transaction(async (tx) => {
     const old = await tx.query<Record<string, unknown>>(`select ${RECORD_COLUMNS} from patient_records r where r.id = $1 and r.doctor_id = $2 for update`, [id, doctorId]);

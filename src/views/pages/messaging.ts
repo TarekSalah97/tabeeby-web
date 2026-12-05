@@ -1,4 +1,5 @@
 import { html, attrIf, type SafeHtml } from '../html.js';
+import { userTz } from '../../http/context.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
@@ -20,7 +21,7 @@ export function hoursSummary(ctx: Ctx, h: DoctorMessaging): string {
 }
 
 function bubbles(ctx: Ctx, messages: Message[], mine: 'patient' | 'doctor'): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   if (!messages.length) return html`<p class="empty">${ctx.t('msg.noMessagesYet')}</p>`;
   return html`<ol class="thread" aria-label="${ctx.t('msg.conversation')}">${messages.map(
     (m) => html`<li class="bubble ${m.sender === mine ? 'mine' : 'theirs'}">
@@ -43,7 +44,7 @@ function composer(ctx: Ctx, action: string, o: { disabled?: boolean; value?: str
 }
 
 function inboxList(ctx: Ctx, list: ConversationSummary[], linkOf: (c: ConversationSummary) => string, emptyKey: MessageKey): SafeHtml {
-  const tz = ctx.deps.cfg.TIME_ZONE;
+  const tz = userTz(ctx);
   if (!list.length) return html`<p class="empty">${ctx.t(emptyKey)}</p>`;
   return html`<ul class="inbox">${list.map(
     (c) => html`<li><a class="inbox-row${c.unread ? ' unread' : ''}" href="${linkOf(c)}">

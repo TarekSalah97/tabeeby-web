@@ -1,4 +1,5 @@
 import type { Router } from '../http/router.js';
+import { countryOfPhone } from '../domain/country.js';
 import type { Ctx } from '../http/context.js';
 import { href, requireUser, LoginRequired } from '../http/context.js';
 import { smsEnabled, emailEnabled } from '../config.js';
@@ -170,7 +171,7 @@ export function patientRoutes(r: Router): void {
     if ('error' in result) return guestCodePage(ctx, id, 422, result.error);
     const req = result.request;
     await startSession(ctx, result.userId, 'patient');
-    const user: SessionUser = { id: result.userId, role: 'patient', fullName: req.fullName, phone: req.phone, phoneVerified: req.channel === 'sms', locale: req.locale };
+    const user: SessionUser = { id: result.userId, role: 'patient', fullName: req.fullName, phone: req.phone, phoneVerified: req.channel === 'sms', locale: req.locale, country: countryOfPhone(req.phone) };
     const start = new Date(req.startsAt);
     try {
       await book(ctx.deps, user, { clinicId: req.clinicId, startsAt: start, reason: req.reason, serviceId: req.serviceId && isUuid(req.serviceId) ? req.serviceId : undefined, payChoice: req.payChoice }, ctx.ip);

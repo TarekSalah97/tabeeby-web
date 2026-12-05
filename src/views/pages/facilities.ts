@@ -63,7 +63,7 @@ export function facilityJoinPage(ctx: Ctx, o: { values?: Record<string, string>;
       </fieldset>
       <div class="form-grid">
         ${input(ctx, { name: 'name', label: ctx.t('facjoin.name'), value: v['name'], hint: ctx.t('facjoin.nameHint'), maxlength: 120, errors: o.errors, required: true })}
-        ${input(ctx, { name: 'licenceNumber', label: ctx.t('facjoin.licenceNumber'), value: v['licenceNumber'], maxlength: 40, errors: o.errors, required: true })}
+        <div data-hide-kind="lab"${attrIf(kind === 'lab', 'hidden')}>${input(ctx, { name: 'licenceNumber', label: ctx.t('facjoin.licenceNumber'), value: v['licenceNumber'], maxlength: 40, errors: o.errors, required: true })}</div>
         ${input(ctx, { name: 'contactName', label: ctx.t('facjoin.contactName'), value: v['contactName'], autocomplete: 'name', maxlength: 120, errors: o.errors, required: true })}
         ${input(ctx, { name: 'phone', label: ctx.t('auth.phone'), type: 'tel', value: v['phone'], prefix: '+20', autocomplete: 'tel-national', inputmode: 'tel', hint: ctx.t('facjoin.phoneHint'), errors: o.errors, required: true })}
         ${input(ctx, { name: 'email', label: ctx.t('join.email'), type: 'email', value: v['email'], autocomplete: 'email', maxlength: 254, errors: o.errors, required: true })}
@@ -188,7 +188,7 @@ export function facilityProfilePage(
     ...(offersTests(f.kind) ? [{ done: o.tests > 0, label: 'facdash.stepPrices' as MessageKey, path: '/facility/prices' }] : []),
   ];
   const content = html`
-    <div><h1>${ctx.t('facdash.title')}</h1><p class="muted">${kindLabel(ctx, f.kind)} · ${ctx.t('facjoin.licenceNumber')}: <span dir="ltr">${f.licence_number}</span></p></div>
+    <div><h1>${ctx.t('facdash.title')}</h1><p class="muted">${kindLabel(ctx, f.kind)}${f.kind !== 'lab' && f.licence_number ? html` · ${ctx.t('facjoin.licenceNumber')}: <span dir="ltr">${f.licence_number}</span>` : ''}</p></div>
     ${steps.some((s) => !s.done)
       ? html`<section class="panel stack-sm"><strong>${ctx.t('facdash.setupTitle')}</strong>
           <ol class="setup-steps">${steps.map((s) => html`<li class="${s.done ? 'done' : ''}">${s.done ? icon.check : ''}<a href="${href(ctx, s.path)}">${ctx.t(s.label)}</a></li>`)}</ol></section>`

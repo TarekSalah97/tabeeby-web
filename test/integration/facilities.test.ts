@@ -71,7 +71,8 @@ test('a pharmacy signs up with its licence, prepares its page, and appears after
   assert.equal(ok.status, 303, ok.body.slice(0, 300));
   assert.equal(ok.location, '/en/facility?ok=facilityJoined');
   const dash = await c.get(ok.location!);
-  assert.match(dash.body, /checking your licence/);
+  assert.match(dash.body, /reviewing your application/);
+  assert.match(dash.body, /Licence number: <span dir="ltr">MOH-12345/);
   assert.match(dash.body, /Finish setting up your page/);
   assert.doesNotMatch(dash.body, /facility\/documents/);
   assert.equal((await c.get('/en/facility/documents')).location, '/en/facility');
@@ -218,4 +219,30 @@ test('access: only the owner edits; doctors, patients and other places are kept 
   // Sign-in sends the owner to their page.
   const login2 = new Client(h.baseUrl);
   assert.equal((await login(login2, one.phone, one.password)).location, '/en/facility');
+});
+
+test('labs are not asked for a licence number; pharmacies and scan centres still are', async () => {
+  const c = new Client(h.baseUrl);
+  // The field is there (shown for pharmacies and scan centres) but hidden when a lab is picked.
+  assert.match((await c.get('/en/facilities/join?kind=lab')).body, /<div data-hide-kind="lab" hidden>[\s\S]*?name="licenceNumber"/);
+
+  const phone = testPhone();
+  const ok = await c.postMultipart('/en/facilities/join', joinForm(phone, { kind: 'lab', name: 'Alex Lab', licenceNumber: '' }));
+  assert.equal(ok.status, 303, ok.body.slice(0, 300));
+  const f = (await h.db.query<{ user_id: string; licence_number: string | null }>(
+    'select f.user_id, f.licence_number from facilities f join users u on u.id = f.user_id where u.phone_e164 = $1', [phone],
+  )).rows[0]!;
+  // Even if a number is sent, a lab's is not kept.
+  assert.equal(f.licence_number, null);
+  assert.doesNotMatch((await c.get('/en/facility')).body, /Licence number/);
+  const admin = await createAdmin(h.db);
+  assert.doesNotMatch((await (await signedIn(admin)).get(`/en/admin/facilities/${f.user_id}`)).body, /Licence number/);
+
+  for (const kind of ['pharmacy', 'radiology']) {
+    const other = new Client(h.baseUrl);
+    await other.get('/en/facilities/join');
+    const bad = await other.postMultipart('/en/facilities/join', joinForm(testPhone(), { kind, licenceNumber: '' }));
+    assert.equal(bad.status, 422, kind);
+    assert.match(bad.body, /Enter the licence number/);
+  }
 });

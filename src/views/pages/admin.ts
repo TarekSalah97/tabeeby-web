@@ -151,7 +151,7 @@ export function adminFacilityPage(ctx: Ctx, ref: ReferenceData, f: FacilityRevie
     <section class="panel">
       <dl class="summary">
         <div><dt>${ctx.t('facjoin.kind')}</dt><dd>${ctx.t(`fac.kind.${f.kind}` as MessageKey)}</dd></div>
-        <div><dt>${ctx.t('facjoin.licenceNumber')}</dt><dd dir="ltr">${f.licence_number}</dd></div>
+        ${f.licence_number ? html`<div><dt>${ctx.t('facjoin.licenceNumber')}</dt><dd dir="ltr">${f.licence_number}</dd></div>` : ''}
         <div><dt>${ctx.t('facjoin.contactName')}</dt><dd>${f.contact_name}</dd></div>
         <div><dt>${ctx.t('auth.phone')}</dt><dd dir="ltr">${formatEgyptMobile(f.phone_e164)}</dd></div>
         <div><dt>${ctx.t('join.email')}</dt><dd>${f.email ?? '—'}</dd></div>

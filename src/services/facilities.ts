@@ -77,7 +77,9 @@ export async function registerFacility(deps: Deps, input: FacilitySignup): Promi
   const phone = normalizeEgyptMobile(input.phone);
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim().replace(/\s+/g, ' ');
-  const licence = normalizeDigits(input.licenceNumber).trim();
+  // Labs are not asked for a licence number.
+  const needsLicence = input.kind !== 'lab';
+  const licence = needsLicence ? normalizeDigits(input.licenceNumber).trim() : null;
   if (!isFacilityKind(input.kind)) errors['kind'] = 'fac.kindInvalid';
   if (name.length < 2 || name.length > 120) errors['name'] = 'fac.nameInvalid';
   const nameErr = validateName(input.contactName);
@@ -86,7 +88,7 @@ export async function registerFacility(deps: Deps, input: FacilitySignup): Promi
   if (!EMAIL_RE.test(email)) errors['email'] = 'email.invalid';
   const pwErr = checkPasswordPolicy(input.password, [input.contactName, name, email.split('@')[0] ?? '']);
   if (pwErr) errors['password'] = pwErr;
-  if (licence.length < 1 || licence.length > 40) errors['licenceNumber'] = 'fac.licenceInvalid';
+  if (licence !== null && (licence.length < 1 || licence.length > 40)) errors['licenceNumber'] = 'fac.licenceInvalid';
   if (!input.consent) errors['consent'] = 'auth.consentRequired';
   if (Object.keys(errors).length || !phone || !isFacilityKind(input.kind)) return { errors };
   const kind = input.kind;
@@ -127,7 +129,8 @@ export interface OwnFacility {
   slug: string;
   name: string;
   description: string;
-  licence_number: string;
+  /** Null for labs (not asked for). */
+  licence_number: string | null;
   phone_e164: string | null;
   /** More public numbers after phone_e164. */
   extra_phones: string[];
@@ -542,7 +545,8 @@ export async function listFacilitiesForReview(db: Queryable): Promise<{ pending:
 
 export interface FacilityReviewDetail extends FacilityReviewItem {
   slug: string;
-  licence_number: string;
+  /** Null for labs (not asked for). */
+  licence_number: string | null;
   phone_e164: string;
   email: string | null;
   verification_note: string | null;

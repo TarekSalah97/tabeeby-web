@@ -424,7 +424,9 @@
     });
   });
   var only = document.querySelectorAll('[data-only-kind]');
-  if (!only.length) return;
+  // Fields some kinds of place are not asked for (labs: no licence number).
+  var notFor = document.querySelectorAll('[data-hide-kind]');
+  if (!only.length && !notFor.length) return;
   function sync() {
     var picked = document.querySelector('input[name=kind]:checked');
     Array.prototype.forEach.call(only, function (box) {
@@ -432,6 +434,11 @@
       box.hidden = !show;
       var input = box.querySelector('input[type=file]');
       if (input) input.required = show;
+    });
+    Array.prototype.forEach.call(notFor, function (box) {
+      var hide = !!picked && picked.value === box.getAttribute('data-hide-kind');
+      box.hidden = hide;
+      Array.prototype.forEach.call(box.querySelectorAll('input'), function (i) { i.required = !hide; i.disabled = hide; });
     });
   }
   Array.prototype.forEach.call(document.querySelectorAll('input[name=kind]'), function (r) { r.addEventListener('change', sync); });

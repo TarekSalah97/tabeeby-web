@@ -12,11 +12,17 @@ test('maps links: real Google Maps links are kept as https', () => {
   assert.equal(normalizeMapsUrl('https://goo.gl/maps/xyz'), 'https://goo.gl/maps/xyz');
 });
 
-test('maps links: anything else is refused', () => {
+test('maps links: any web link is kept (as https); things that are not web links are refused', () => {
+  for (const [given, kept] of [
+    ['https://www.facebook.com/alphalabs', 'https://www.facebook.com/alphalabs'],
+    ['facebook.com/alphalabs', 'https://facebook.com/alphalabs'],
+    ['http://example.org/branch?id=3', 'https://example.org/branch?id=3'],
+    ['https://www.google.com/search?q=alpha+labs', 'https://www.google.com/search?q=alpha+labs'],
+    ['https://maps.app.goo.gl/', 'https://maps.app.goo.gl/'],
+  ] as const) assert.equal(normalizeMapsUrl(given), kept, given);
   for (const bad of [
-    'javascript:alert(1)', 'https://evil.com/maps', 'https://google.com.evil.com/maps', 'https://www.google.com/search?q=x',
-    'https://maps.app.goo.gl/', 'https://user:pw@maps.app.goo.gl/x', 'https://maps.app.goo.gl:8443/x', 'ftp://maps.google.com/x',
-    'https://goo.gl/xyz', 'not a link at all', 'https://' + 'a'.repeat(600),
+    'javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,<script>x</script>', 'vbscript:x', 'mailto:a@b.com', 'ftp://maps.google.com/x',
+    'https://user:pw@maps.app.goo.gl/x', 'not a link at all', 'localhost', 'https://' + 'a'.repeat(600) + '.com',
   ]) assert.equal(normalizeMapsUrl(bad), 'invalid', bad);
 });
 
@@ -42,9 +48,4 @@ test('maps links: plain coordinates become a map link', () => {
   assert.equal(normalizeMapsUrl('31.2001,29.9187'), want);
   assert.equal(normalizeMapsUrl('٣١٫٢٠٠١، ٢٩٫٩١٨٧'), want);
   assert.equal(normalizeMapsUrl('95.1, 29.9'), 'invalid');
-});
-
-test('maps links: non-map pages of the same companies are refused', () => {
-  for (const bad of ['https://www.bing.com/search?q=x', 'https://yandex.com/search?text=x', 'https://www.openstreetmap.org/', 'https://waze.com', 'https://maps.apple.com/', 'https://evil.com/?q=31.2,29.9', 'https://petalmaps.com.evil.io/x'])
-    assert.equal(normalizeMapsUrl(bad), 'invalid', bad);
 });

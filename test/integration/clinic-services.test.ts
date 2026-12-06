@@ -147,16 +147,16 @@ test('services have Arabic and English names; each page shows its own language; 
   assert.match((await pc.get('/en/appointments')).body, /Teeth whitening/);
 });
 
-test('clinic location: a link from any map app (or coordinates) drives the Directions buttons; other sites are refused', async () => {
+test('clinic location: any web link (or coordinates) drives the Directions buttons; non-links are refused', async () => {
   const { d, c } = await doctorClient();
   const { rows: dist } = await h.db.query<{ id: number }>("select id from districts where slug = 'smouha'");
   const base = { name: 'Test Clinic', district: String(dist[0]!.id), address: 'Test street 1', fee: '400', active: 'yes' };
 
-  // The form offers the field; a non-map site is refused and nothing changes.
+  // The form offers the field; something that isn't a web link is refused and nothing changes.
   assert.match((await c.get('/en/dashboard/clinics')).body, /name="mapsUrl"/);
-  const bad = await c.post(`/en/dashboard/clinics/${d.clinicId}`, { ...base, mapsUrl: 'https://evil.example/maps' });
+  const bad = await c.post(`/en/dashboard/clinics/${d.clinicId}`, { ...base, mapsUrl: 'javascript:alert(1)' });
   assert.equal(bad.status, 422);
-  assert.match(bad.body, /share link from a map app/);
+  assert.match(bad.body, /isn’t a web link/);
   assert.equal((await h.db.query('select maps_url from clinics where id = $1', [d.clinicId])).rows[0]!.maps_url, null);
 
   // Waze works; the public profile's Directions buttons open it.

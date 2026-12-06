@@ -75,12 +75,20 @@
 })();
 
 // After a form error, bring the list of problems into view so the user sees what to fix.
+// Without a summary, bring the first field with a problem into view (a long page such as the
+// branches list would otherwise reopen at the top, and the save would look like it did nothing).
 (function () {
   var summary = document.querySelector('.error-summary');
   if (summary) {
     summary.scrollIntoView({ block: 'start' });
     summary.focus({ preventScroll: true });
+    return;
   }
+  var bad = document.querySelector('main [aria-invalid="true"]') || document.querySelector('main .field-error');
+  if (!bad) return;
+  var field = bad.closest('.field') || bad;
+  field.scrollIntoView({ block: 'center' });
+  if (bad.focus) bad.focus({ preventScroll: true });
 })();
 
 // Doctor dictation: a microphone button on patient-file text boxes. Uses the browser's own

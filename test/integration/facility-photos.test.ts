@@ -94,17 +94,18 @@ test('at most 8 photos', async () => {
   assert.equal(Number((await h.db.query<{ n: string }>('select count(*) n from facility_photos where facility_id = $1', [id])).rows[0]!.n), 6);
 });
 
-test('address: shown on the profile, a map-app pin is used for directions, other links are refused; there is no Documents section', async () => {
+test('address: shown on the profile, any web link is used for directions, non-links are refused; there is no Documents section', async () => {
   const { c, id, slug } = await newPharmacy();
   const prof = await c.get('/en/facility');
   assert.match(prof.body, /Add your address and hours/);
   assert.doesNotMatch(prof.body, /href="\/en\/facility\/documents"/);
   const district = (await h.db.query<{ id: number }>("select id from districts where slug = 'smouha'")).rows[0]!.id;
   const base = { name: 'Main branch', district: String(district), address: '14 Victor Emmanuel Square, next to the bank', phone: '', days: ['0', '1', '2', '3', '4', '5', '6'], opens: '09:00', closes: '23:00', active: 'yes' };
-  const bad = await c.post('/en/facility/branches', { ...base, mapsUrl: 'https://evil.example/maps' });
+  const bad = await c.post('/en/facility/branches', { ...base, mapsUrl: 'javascript:alert(1)' });
   assert.equal(bad.status, 422);
-  assert.match(bad.body, /share link from a map app/);
+  assert.match(bad.body, /isn’t a web link/);
   assert.equal((await c.post('/en/facility/branches', { ...base, name: 'Waze branch', mapsUrl: 'https://waze.com/ul/hsv8tx1234' })).status, 303);
+  assert.equal((await c.post('/en/facility/branches', { ...base, name: 'Page branch', mapsUrl: 'facebook.com/ourpharmacy' })).status, 303);
   assert.equal((await c.post('/en/facility/branches', { ...base, mapsUrl: 'maps.app.goo.gl/Xy12Ab' })).status, 303);
   const prof2 = await c.get('/en/facility');
   assert.match(prof2.body, /14 Victor Emmanuel Square/);

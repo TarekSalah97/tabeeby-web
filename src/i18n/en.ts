@@ -2116,4 +2116,5 @@ export const en = {
   'common.lyd': "LYD {amount}",
   'cur.EGP': "EGP",
   'cur.LYD': "LYD",
+  'fac.moreBranches': "and {n} more branches",
 } as const;

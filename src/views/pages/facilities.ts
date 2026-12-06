@@ -1,6 +1,6 @@
 import { html, attrIf, type SafeHtml } from '../html.js';
-import { format12h, formatEgyptPhone, allPhones, phonesForForm } from '../../domain/branchPhones.js';
-import { callButtons } from '../components.js';
+import { format12h, allPhones, phonesForForm } from '../../domain/branchPhones.js';
+import { callMenu } from '../components.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
@@ -355,15 +355,46 @@ export function facilityPricesPage(
 // Public pages
 // ---------------------------------------------------------------------------
 
-function contactButtons(ctx: Ctx, p: PublicFacility, branch: PublicBranch | undefined, ref: ReferenceData): SafeHtml {
-  // The branch's own numbers, or the place's public numbers.
-  const phones = branch?.phone_e164 ? allPhones(branch.phone_e164, branch.extra_phones) : p.phones;
-  const dist = branch ? ref.districtById.get(branch.district_id) : undefined;
+/** Numbers to call, grouped by branch; a branch without its own numbers uses the place's. */
+function callGroups(p: PublicFacility, branches: readonly PublicBranch[]): { label: string; phones: string[] }[] {
+  if (!branches.some((b) => b.phone_e164)) return [{ label: p.name, phones: p.phones }];
+  return branches.map((b) => ({ label: b.name, phones: b.phone_e164 ? allPhones(b.phone_e164, b.extra_phones) : p.phones }));
+}
+
+function contactButtons(ctx: Ctx, p: PublicFacility, branches: readonly PublicBranch[], ref: ReferenceData): SafeHtml {
+  const only = branches.length === 1 ? branches[0] : undefined;
+  const dist = only ? ref.districtById.get(only.district_id) : undefined;
   return html`<div class="row-wrap">
-    ${callButtons(ctx, phones, 'btn-primary')}
+    ${callMenu(ctx, callGroups(p, branches))}
     ${p.whatsapp ? html`<a class="btn btn-outline" href="https://wa.me/${p.whatsapp.replace('+', '')}" target="_blank" rel="noopener noreferrer">${icon.chat}${ctx.t('fac.whatsapp')}</a>` : ''}
-    ${branch ? html`<a class="btn btn-outline" href="${branch.maps_url ?? directionsHref(branch.address, placeForMaps(dist))}" target="_blank" rel="noopener noreferrer">${icon.directions}${ctx.t('doctor.directions')}</a>` : ''}
+    ${only ? html`<a class="btn btn-outline" href="${only.maps_url ?? directionsHref(only.address, placeForMaps(dist))}" target="_blank" rel="noopener noreferrer">${icon.directions}${ctx.t('doctor.directions')}</a>` : ''}
   </div>`;
+}
+
+/** Shown on a results card before "and N more branches". */
+const CARD_BRANCHES = 4;
+
+/** Every branch's address on a results card (the searched district and open ones first). */
+function cardBranches(ctx: Ctx, ref: ReferenceData, branches: readonly PublicBranch[], moreHref: string): SafeHtml {
+  if (!branches.length) return html``;
+  const hours = branches.map((b) => hoursText(ctx, b));
+  const sameHours = hours.every((h) => h === hours[0]);
+  const shown = branches.slice(0, CARD_BRANCHES);
+  return html`<ul class="card-branches">${shown.map((b, i) => {
+      const dist = ref.districtById.get(b.district_id);
+      return html`<li>
+        <span class="card-branch-text">
+          ${branches.length > 1 ? html`<strong dir="auto">${b.name}</strong>` : ''}
+          <span class="muted small" dir="auto">${dist ? placeName(ctx, dist) : ''} · ${b.address}</span>
+          ${sameHours ? '' : html`<span class="muted small">${hours[i]}</span>`}
+        </span>
+        ${branches.length > 1
+          ? html`<a class="card-branch-map" href="${b.maps_url ?? directionsHref(b.address, placeForMaps(dist))}" target="_blank" rel="noopener noreferrer" aria-label="${ctx.t('doctor.directions')}: ${b.name}">${icon.directions}<span>${ctx.t('doctor.directions')}</span></a>`
+          : ''}
+      </li>`;
+    })}</ul>
+    ${branches.length > CARD_BRANCHES ? html`<a class="small" href="${moreHref}">${ctx.t('fac.moreBranches', { n: formatNumber(branches.length - CARD_BRANCHES, ctx.locale) })}</a>` : ''}
+    ${sameHours ? html`<span class="muted small">${hours[0]}</span>` : ''}`;
 }
 
 export function facilityListPage(ctx: Ctx, ref: ReferenceData, s: FacilitySearch, results: PublicFacility[]): SafeHtml {
@@ -392,20 +423,22 @@ export function facilityListPage(ctx: Ctx, ref: ReferenceData, s: FacilitySearch
     </form>
     ${results.length
       ? html`<ul class="facility-list">${results.map((p) => {
-          const branch = (s.districtId ? p.branches.find((b) => b.district_id === s.districtId) : undefined) ?? p.branches.find((b) => b.openNow) ?? p.branches[0];
-          const dist = branch ? ref.districtById.get(branch.district_id) : undefined;
+          // The searched district first, then branches open now.
+          const rank = (b: PublicBranch) => (s.districtId && b.district_id === s.districtId ? 0 : 2) + (b.openNow ? 0 : 1);
+          const branches = [...p.branches].sort((a, b) => rank(a) - rank(b));
+          const pageHref = href(ctx, `${base}/${p.slug}`, testsAsked.length ? { tests: testsAsked.join(',') } : undefined);
           return html`<li class="panel facility-card">
             <div class="facility-head">
               ${facilityAvatar(ctx, p)}
               <div class="stack-sm">
-                <h2 class="h3"><a href="${href(ctx, `${base}/${p.slug}`, testsAsked.length ? { tests: testsAsked.join(',') } : undefined)}">${p.name}</a></h2>
+                <h2 class="h3"><a href="${pageHref}">${p.name}</a></h2>
                 <span class="row-wrap tight">${openChip(ctx, p.openNow)}${p.homeService ? html`<span class="chip">${ctx.t(`fac.homeService.${p.kind}` as MessageKey)}</span>` : ''}
                   ${p.branches.length > 1 ? html`<span class="muted small">${ctx.t('fac.branchesCount', { n: formatNumber(p.branches.length, ctx.locale) })}</span>` : ''}</span>
-                ${branch ? html`<span class="muted small" dir="auto">${dist ? placeName(ctx, dist) : ''} · ${branch.address}</span><span class="muted small">${hoursText(ctx, branch)}</span>` : ''}
               </div>
               ${p.total !== null ? html`<div class="facility-total"><span class="muted small">${ctx.t('fac.total')}</span><strong>${money(ctx, p.total, p.country)}</strong></div>` : ''}
             </div>
-            ${contactButtons(ctx, p, branch, ref)}
+            <div class="stack-sm">${cardBranches(ctx, ref, branches, pageHref)}</div>
+            ${contactButtons(ctx, p, branches, ref)}
           </li>`;
         })}</ul>`
       : html`<p class="empty">${ctx.t(testsAsked.length ? 'fac.noneForTests' : 'fac.none')}</p>`}
@@ -434,7 +467,7 @@ export function facilityPublicPage(ctx: Ctx, ref: ReferenceData, p: PublicFacili
       ${p.photos.length
         ? html`<ul class="place-gallery" data-testid="place-photos">${p.photos.map((id) => html`<li><a href="${facilityPhotoHref(ctx, id)}" target="_blank" rel="noopener"><img src="${facilityPhotoHref(ctx, id)}" alt="${ctx.t('fphoto.altOf', { name: p.name })}" loading="lazy"></a></li>`)}</ul>`
         : ''}
-      ${contactButtons(ctx, p, p.branches[0], ref)}
+      ${contactButtons(ctx, p, p.branches, ref)}
     </section>
     ${askedTests.length
       ? html`<section class="panel stack-sm"><h2 class="h3">${ctx.t('fac.yourTests')}</h2>
@@ -451,7 +484,7 @@ export function facilityPublicPage(ctx: Ctx, ref: ReferenceData, p: PublicFacili
           <span class="muted" dir="auto">${dist ? placeName(ctx, dist) : ''} · ${b.address}</span>
           <span class="small">${hoursText(ctx, b)}</span>
           <div class="row-wrap">
-            ${[b.phone_e164, ...b.extra_phones].filter((x): x is string => !!x).map((x) => html`<a class="btn btn-outline btn-sm" href="tel:${x}" dir="ltr">${icon.phone}${formatEgyptPhone(x)}</a>`)}
+            ${callMenu(ctx, [{ label: b.name, phones: allPhones(b.phone_e164, b.extra_phones) }], 'btn-outline btn-sm')}
             <a class="btn btn-outline btn-sm" href="${b.maps_url ?? directionsHref(b.address, placeForMaps(dist))}" target="_blank" rel="noopener noreferrer">${ctx.t('doctor.directions')}</a>
           </div>
         </li>`;

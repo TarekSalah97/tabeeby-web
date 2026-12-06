@@ -659,6 +659,25 @@ details.panel[open] > summary { margin-block-end: 12px; }
 .price-summary li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-block-end: 1px solid var(--line); }
 .price-summary li.total { border-block-end: 0; font-size: 1.1rem; }
 .branch-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+/* Results card: every branch's address, one under the other, with a small Directions link each. */
+.card-branches { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.card-branches li { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.card-branches li + li { border-block-start: 1px solid var(--line); padding-block-start: 10px; }
+.card-branch-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.card-branch-map { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; min-height: 44px; padding-inline: 6px; font-size: .9rem; font-weight: 600; text-decoration: none; }
+.card-branch-map svg { width: 18px; height: 18px; }
+/* One Call button that opens the numbers, grouped by branch. */
+.call-menu { position: relative; }
+.call-menu > summary { list-style: none; cursor: pointer; }
+.call-menu > summary::-webkit-details-marker { display: none; }
+.call-menu-list { position: absolute; inset-inline-start: 0; top: calc(100% + 6px); z-index: 30; min-width: 240px; max-width: min(320px, 90vw);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: 0 10px 30px rgba(0,0,0,.14); padding: 6px; display: grid; gap: 2px; }
+.call-menu-group { display: grid; }
+.call-menu-group + .call-menu-group { border-block-start: 1px solid var(--line); margin-block-start: 4px; padding-block-start: 4px; }
+.call-menu-label { font-size: .85rem; font-weight: 700; color: var(--muted); padding: 6px 10px 2px; }
+.call-menu-list a { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 10px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 1.05rem; color: var(--primary-dark); }
+.call-menu-list a:hover, .call-menu-list a:focus-visible { background: var(--primary-tint); }
+.call-menu-list svg { width: 18px; height: 18px; flex-shrink: 0; }
 .branch-list li + li { border-block-start: 1px solid var(--line); padding-block-start: 18px; }
 .kind-tabs { margin-block-end: 6px; }
 .chip svg { width: 14px; height: 14px; vertical-align: -2px; margin-inline-end: 2px; }

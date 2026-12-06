@@ -2119,4 +2119,5 @@ export const ar: Record<keyof typeof en, string> = {
   'common.lyd': "{amount} د.ل",
   'cur.EGP': "ج.م",
   'cur.LYD': "د.ل",
+  'fac.moreBranches': "و{n} فروع تانية",
 };

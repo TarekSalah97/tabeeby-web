@@ -723,3 +723,21 @@ document.addEventListener('click', function (e) {
   }
   box.addEventListener('input', apply);
 })();
+
+// "Call" menus with several numbers: one open at a time; closes on Escape or a tap elsewhere.
+(function () {
+  var menus = document.querySelectorAll('details.call-menu');
+  if (!menus.length) return;
+  function closeAll(except) {
+    Array.prototype.forEach.call(menus, function (m) { if (m !== except) m.open = false; });
+  }
+  Array.prototype.forEach.call(menus, function (m) {
+    m.addEventListener('toggle', function () { if (m.open) closeAll(m); });
+  });
+  document.addEventListener('click', function (e) { if (!e.target.closest('details.call-menu')) closeAll(null); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var open = document.querySelector('details.call-menu[open]');
+    if (open) { open.open = false; open.querySelector('summary').focus(); }
+  });
+})();

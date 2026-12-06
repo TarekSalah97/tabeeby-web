@@ -152,3 +152,25 @@ test('the public page is one tap away on phones too: profile page only', async (
   assert.match((await c.get('/en/facility')).body, new RegExp(`class="btn btn-outline dash-public-phone" href="/en/pharmacies/${slug}">View public profile`));
   assert.doesNotMatch((await c.get('/en/facility/branches')).body, /dash-public-phone/);
 });
+
+test('results card: every branch address is listed, and one Call button holds all numbers by branch', async () => {
+  const { c, id } = await newPharmacy();
+  const { rows } = await h.db.query<{ id: number }>("select id from districts where slug in ('smouha', 'louran') order by slug");
+  const base = { days: ['0', '1', '2', '3', '4', '5', '6'], opens: '09:00', closes: '22:00', active: 'yes' };
+  assert.equal((await c.post('/en/facility/branches', { ...base, name: 'Smouha branch', district: String(rows[1]!.id), address: '149 Lafizon Street', phone: '03 5841727 - 010 6703 3333' })).status, 303);
+  assert.equal((await c.post('/en/facility/branches', { ...base, name: 'Louran branch', district: String(rows[0]!.id), address: '12 Louran Square', phone: '03 5480011' })).status, 303);
+  await h.db.query("update facilities set verification_status = 'approved', description = 'x' where user_id = $1", [id]);
+  const name = (await h.db.query<{ name: string }>('select name from facilities where user_id = $1', [id])).rows[0]!.name;
+
+  const list = (await new Client(h.baseUrl).get(`/en/pharmacies?q=${encodeURIComponent(name)}`)).body;
+  const card = list.slice(list.indexOf('facility-card'));
+  assert.match(card, /149 Lafizon Street/);
+  assert.match(card, /12 Louran Square/);
+  // Numbers are not shown as separate buttons; one Call menu holds them, grouped by branch.
+  assert.equal((card.match(/<details class="call-menu">/g) ?? []).length >= 1, true);
+  const menu = card.slice(card.indexOf('<details class="call-menu">'), card.indexOf('</details>'));
+  assert.match(menu, /Smouha branch[\s\S]*tel:\+2035841727[\s\S]*tel:\+201067033333[\s\S]*Louran branch[\s\S]*tel:\+2035480011/);
+  assert.doesNotMatch(card.slice(0, card.indexOf('<details class="call-menu">')), /href="tel:/);
+  // Each branch has its own Directions link; hours are the same, so shown once.
+  assert.equal((card.match(/class="card-branch-map"/g) ?? []).length, 2);
+});

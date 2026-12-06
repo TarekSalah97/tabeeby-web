@@ -470,6 +470,27 @@ export function monthCalendar(
  * Call buttons for a clinic or place: one number shows "Call"; several numbers each get a button
  * with the number on it, so the patient can pick.
  */
+/**
+ * One "Call" button for a place with several numbers (e.g. one per branch): it opens a short list,
+ * grouped by branch, and tapping a number dials it. With a single number it simply dials.
+ */
+export function callMenu(ctx: Ctx, groups: readonly { label: string; phones: readonly string[] }[], cls = 'btn-primary'): SafeHtml {
+  const seen = new Set<string>();
+  const clean = groups
+    .map((g) => ({ label: g.label, phones: g.phones.filter((p) => !seen.has(p) && !!seen.add(p)) }))
+    .filter((g) => g.phones.length);
+  const all = clean.flatMap((g) => g.phones);
+  if (!all.length) return html``;
+  if (all.length === 1) return html`<a class="btn ${cls}" href="tel:${all[0]!}">${icon.phone}${ctx.t('doctor.call')}</a>`;
+  return html`<details class="call-menu">
+    <summary class="btn ${cls}">${icon.phone}${ctx.t('doctor.call')}</summary>
+    <div class="call-menu-list">${clean.map(
+      (g) => html`<div class="call-menu-group">${clean.length > 1 ? html`<span class="call-menu-label" dir="auto">${g.label}</span>` : ''}
+        ${g.phones.map((p) => html`<a href="tel:${p}">${icon.phone}<span dir="ltr">${formatEgyptPhone(p)}</span></a>`)}</div>`,
+    )}</div>
+  </details>`;
+}
+
 export function callButtons(ctx: Ctx, phones: readonly string[], cls = 'btn-outline'): SafeHtml {
   if (!phones.length) return html``;
   if (phones.length === 1) return html`<a class="btn ${cls}" href="tel:${phones[0]!}">${icon.phone}${ctx.t('doctor.call')}</a>`;

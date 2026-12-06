@@ -161,6 +161,7 @@ export function facilityShell(ctx: Ctx, f: OwnFacility, section: FacilitySection
       <a class="dash-public" href="${href(ctx, `${KIND_PATH[f.kind]}/${f.slug}`)}">${ctx.t(status === 'approved' ? 'dash.publicProfile' : 'facdash.preview')}${icon.arrow}</a>
     </nav>
     <div class="dash-content stack-lg">
+      ${section === 'profile' ? html`<a class="btn btn-outline dash-public-phone" href="${href(ctx, `${KIND_PATH[f.kind]}/${f.slug}`)}">${ctx.t(status === 'approved' ? 'dash.publicProfile' : 'facdash.preview')}${icon.arrow}</a>` : ''}
       ${banner}
       ${notice ? alert(notice.kind, ctx.t(notice.key)) : ''}
       ${content}

@@ -113,6 +113,7 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
       ${status === 'approved' ? html`<a class="dash-public" href="${href(ctx, `/doctors/${doctor.slug}`)}">${ctx.t('dash.publicProfile')}${icon.arrow}</a>` : ''}
     </nav>
     <div class="dash-content stack-lg">
+      ${status === 'approved' && inProfile ? html`<a class="btn btn-outline dash-public-phone" href="${href(ctx, `/doctors/${doctor.slug}`)}">${ctx.t('dash.publicProfile')}${icon.arrow}</a>` : ''}
       ${banner}
       ${inProfile
         ? html`<nav class="row-wrap sub-tabs" aria-label="${ctx.t('dash.nav.profile')}">${profileTabs.map(

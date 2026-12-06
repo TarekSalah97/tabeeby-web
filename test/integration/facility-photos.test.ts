@@ -143,3 +143,12 @@ test('a branch can list several phone numbers and close after midnight', async (
   assert.match(pub, /9:00 AM/);
   assert.match(pub, /1:00 AM \(next day\)/);
 });
+
+test('the public page is one tap away on phones too: profile page only', async () => {
+  const { c, id, slug } = await newPharmacy();
+  // Before approval: a preview link.
+  assert.match((await c.get('/en/facility')).body, new RegExp(`class="btn btn-outline dash-public-phone" href="/en/pharmacies/${slug}">Preview your page`));
+  await h.db.query("update facilities set verification_status = 'approved' where user_id = $1", [id]);
+  assert.match((await c.get('/en/facility')).body, new RegExp(`class="btn btn-outline dash-public-phone" href="/en/pharmacies/${slug}">View public profile`));
+  assert.doesNotMatch((await c.get('/en/facility/branches')).body, /dash-public-phone/);
+});

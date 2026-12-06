@@ -402,6 +402,8 @@ details[open] > summary { margin-block-end: 12px; }
 .dash-nav a:hover { background: var(--night-2); color: #fff; }
 .dash-nav a[aria-current="page"] { background: #fff; color: var(--night); }
 .dash-public { font-size: .9rem; }
+/* On phones the side menu becomes tabs, so the public-page link moves to the top of the page. */
+.dash-public-phone { display: none; }
 .dash-content { flex: 999 1 640px; min-width: 0; padding: 28px 32px 56px; background: #f3f5f3; }
 .kpis { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; display: flex; flex-direction: column; gap: 4px; }
@@ -515,6 +517,7 @@ tr.row-just-done .chip { background: #fff; }
   .dash-nav ul::-webkit-scrollbar { display: none; }
   .dash-nav a { white-space: nowrap; min-height: 44px; }
   .dash-public { display: none !important; }
+  .dash-public-phone { display: flex; width: 100%; justify-content: center; gap: 6px; }
   .table.cards-on-phone { min-width: 0; }
   .table.cards-on-phone thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .table.cards-on-phone, .table.cards-on-phone tbody, .table.cards-on-phone tr, .table.cards-on-phone td { display: block; width: 100%; }

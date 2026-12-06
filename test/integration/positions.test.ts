@@ -36,3 +36,11 @@ test('positions: the workplace is optional; the position still counts towards ex
   assert.equal(bad.status, 422);
   assert.match(bad.body, /the workplace is optional/);
 });
+
+test('doctors: the public profile button shows on the profile pages, not on the day schedule', async () => {
+  const d = await createApprovedDoctor(h.db);
+  const c = new Client(h.baseUrl);
+  await login(c, d.phone, d.password);
+  assert.match((await c.get('/en/dashboard/profile')).body, new RegExp(`class="btn btn-outline dash-public-phone" href="/en/doctors/${d.slug}"`));
+  assert.doesNotMatch((await c.get('/en/dashboard')).body, /dash-public-phone/);
+});

@@ -27,7 +27,7 @@ import type { ClinicForBooking, FollowUpSource } from '../../services/clinicBook
 import type { Slot } from '../../domain/availability.js';
 import { planChoices } from './forDoctors.js';
 
-export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan' | 'quick' | 'rxforms';
+export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan' | 'quick' | 'rxforms' | 'notify';
 
 /** The day row shows a few days before the chosen one and the rest after it (two weeks in all). */
 export const DAY_STRIP_BEFORE = 3;
@@ -64,8 +64,9 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
   const profileOnly = !staff && doctor.plan === 'profile';
   const quick = quickAvailable(doctor);
   const quickItem = { key: 'quick' as const, path: '/dashboard/quick', label: 'quick.nav' as const };
+  const notifyItem = { key: 'notify' as const, path: '/dashboard/notifications', label: 'alert.nav' as const };
   const items: { key: Section; path: string; label: MessageKey }[] = profileOnly
-    ? [quickItem, { key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' }]
+    ? [quickItem, { key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' }, notifyItem]
     : staff
     ? [
         // A secretary sees only what they may use.
@@ -73,6 +74,7 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
         { key: 'book', path: '/dashboard/book', label: 'cbook.title' },
         ...(quick ? [quickItem] : []),
         ...(doctor.records_enabled && staff.access === 'files' ? [{ key: 'patients' as const, path: '/dashboard/patients', label: 'dash.nav.patients' as const }] : []),
+        notifyItem,
       ]
     : [
         { key: 'today', path: '/dashboard', label: 'dash.nav.today' },
@@ -84,6 +86,7 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
         ...(doctor.show_income ? [{ key: 'income' as const, path: '/dashboard/income', label: 'pay.incomeTitle' as const }] : []),
         { key: 'team', path: '/dashboard/team', label: 'team.title' },
         { key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' },
+        notifyItem,
       ];
   const inProfile = section === 'profile' || section === 'clinics' || section === 'hours' || section === 'plan' || section === 'rxforms' || (profileOnly && section === 'team');
   const profileTabs: { key: Section; path: string; label: MessageKey }[] = [
@@ -121,6 +124,15 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
           )}</nav>`
         : ''}
       ${notice ? alert(notice.kind, ctx.t(notice.key)) : ''}
+      ${section === 'today' || section === 'quick' || (profileOnly && section === 'profile')
+        ? html`<div class="push-nudge" data-push-nudge hidden>
+            <p>${icon.bell}<span>${ctx.t('alert.nudge')}</span></p>
+            <div class="row-wrap">
+              <a class="btn btn-primary btn-sm" href="${href(ctx, '/dashboard/notifications')}">${ctx.t('alert.nudgeGo')}</a>
+              <button class="btn btn-ghost btn-sm" type="button" data-push-nudge-later>${ctx.t('alert.nudgeLater')}</button>
+            </div>
+          </div>`
+        : ''}
       ${content}
     </div>
   </div>`;

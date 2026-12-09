@@ -15,6 +15,7 @@ import { slotsForDoctors } from './availability.js';
 import { enqueueSms, enqueueEmail } from './outbox.js';
 import { audit } from './audit.js';
 import { closeOnBooking, notifyWaitlist } from './waitlist.js';
+import { queueDoctorAlert } from './doctorAlerts.js';
 import { addStrike, pausedDoctors } from './reliability.js';
 import { translator, formatDateTime, type Locale } from '../i18n/index.js';
 import { DomainError, notFound, tooManyRequests } from '../http/errors.js';
@@ -201,6 +202,7 @@ export async function book(deps: Deps, patient: SessionUser, req: BookingRequest
       // Patients with a confirmed email also get the confirmation by email (works without SMS).
       const mail = await tx.query<{ email: string }>('select email from users where id = $1 and email is not null and email_verified_at is not null', [patient.id]);
       await queueBookedNotices(deps, tx, { phone: patient.phone, locale: patient.locale, name: patient.fullName, email: mail.rows[0]?.email ?? null }, target);
+      await queueDoctorAlert(tx, 'booked', id);
       await audit(tx, { actorId: patient.id, action: 'appointment.book', entityType: 'appointment', entityId: id, metadata: { visit: visit.type }, ip });
       return id;
     }));
@@ -324,6 +326,8 @@ export async function changeStatus(
     }
     // A freed place goes to the people waiting for that day (patient or doctor cancellation alike).
     if (to === 'cancelled') await notifyWaitlist(deps, tx, appt);
+    // The practice hears when a patient cancels their own booking.
+    if (to === 'cancelled' && actorKind === 'patient') await queueDoctorAlert(tx, 'cancelled', appt.id);
     if (to === 'cancelled' && actorKind === 'doctor' && !patientAsked && appt.patient_phone) {
       const t = translator(appt.patient_locale);
       await enqueueSms(

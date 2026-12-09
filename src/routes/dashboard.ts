@@ -7,8 +7,8 @@ import type { Router } from '../http/router.js';
 import type { Ctx } from '../http/context.js';
 import { yearToMonth } from '../domain/experience.js';
 import { href, requireUser } from '../http/context.js';
-import { smsEnabled } from '../config.js';
-import { sendHtml, redirect } from '../http/respond.js';
+import { smsEnabled, emailEnabled } from '../config.js';
+import { sendHtml, redirect, sendJson } from '../http/respond.js';
 import { fieldAll } from '../http/body.js';
 import { destroySession, setSessionClinic, type SessionUser, type Role } from '../auth/sessions.js';
 import { getReference } from '../services/reference.js';
@@ -38,6 +38,11 @@ import { isMessageKey, type MessageKey } from '../i18n/index.js';
 import type { AppointmentStatus } from '../domain/appointmentStatus.js';
 import { formValue, noticeFrom, errorFrom, uuidParam, startSession, homeFor } from './helpers.js';
 import { setPaperHistory } from '../services/historyPhotos.js';
+import { notificationsPage } from '../views/pages/notifications.js';
+import { notificationSettings, setDailyEmail } from '../services/doctorAlerts.js';
+import { saveSubscription, removeSubscription, countSubscriptions, pushToUser } from '../services/medReminders.js';
+import { translator } from '../i18n/index.js';
+import { vapidKeys } from '../services/webPush.js';
 
 /** Doctors must have verified their phone before using the dashboard. */
 /**
@@ -76,7 +81,7 @@ export function requireDoctor(ctx: Ctx, area: DoctorArea = 'doctor'): SessionUse
 }
 
 /** Dashboard pages a profile-only doctor keeps: the profile (clinics, hours, secretary, plan) and Tabeeby visits. */
-const PROFILE_PLAN_PATHS = ['/dashboard/profile', '/dashboard/clinics', '/dashboard/services/', '/dashboard/hours', '/dashboard/day-off', '/dashboard/photo', '/dashboard/team', '/dashboard/plan', '/dashboard/quick', '/dashboard/rx-forms'];
+const PROFILE_PLAN_PATHS = ['/dashboard/profile', '/dashboard/clinics', '/dashboard/services/', '/dashboard/hours', '/dashboard/day-off', '/dashboard/photo', '/dashboard/team', '/dashboard/plan', '/dashboard/quick', '/dashboard/rx-forms', '/dashboard/notifications'];
 export function profilePlanAllows(path: string): boolean {
   return PROFILE_PLAN_PATHS.some((p) => path === p || path.startsWith(p.endsWith('/') ? p : `${p}/`));
 }
@@ -587,6 +592,54 @@ export function dashboardRoutes(r: Router): void {
   });
 
   // ---- Plan: profile only, or profile + clinic management
+  // ---- booking notifications (the doctor and each secretary, on their own devices)
+  /** Whose devices: a secretary's own account, not the doctor's. */
+  const selfId = (u: SessionUser) => u.actingAssistantId ?? u.id;
+
+  r.get('/dashboard/notifications', async (ctx) => {
+    const user = requireDoctor(ctx, 'schedule');
+    if (!user) return;
+    const db = ctx.deps.db;
+    const [doctor, phones, keys, settings] = await Promise.all([
+      getOwnDoctor(db, user.id), countSubscriptions(db, selfId(user)), vapidKeys(db), notificationSettings(db, user.id),
+    ]);
+    sendHtml(ctx, 200, notificationsPage(ctx, doctor, {
+      phones, vapidKey: keys.publicKey, notice: ok(ctx),
+      email: user.actingAssistantId ? undefined : { on: settings.dailyEmail, address: settings.email, available: emailEnabled(ctx.deps.cfg) },
+    }));
+  });
+
+  r.post('/dashboard/notifications/subscribe', async (ctx) => {
+    const user = requireDoctor(ctx, 'schedule');
+    if (!user) return;
+    const saved = await saveSubscription(ctx.deps, selfId(user), { endpoint: formValue(ctx, 'endpoint'), p256dh: formValue(ctx, 'p256dh'), auth: formValue(ctx, 'auth') });
+    sendJson(ctx, saved ? 200 : 422, { ok: saved });
+  });
+
+  r.post('/dashboard/notifications/unsubscribe', async (ctx) => {
+    const user = requireDoctor(ctx, 'schedule');
+    if (!user) return;
+    await removeSubscription(ctx.deps.db, selfId(user), formValue(ctx, 'endpoint'));
+    sendJson(ctx, 200, { ok: true });
+  });
+
+  r.post('/dashboard/notifications/test', async (ctx) => {
+    const user = requireDoctor(ctx, 'schedule');
+    if (!user) return;
+    const t = translator(ctx.locale);
+    const n = ctx.deps.push
+      ? await pushToUser(ctx.deps.db, ctx.deps.push, selfId(user), { title: t('alert.push.testTitle'), body: t('alert.push.testBody'), url: href(ctx, '/dashboard/notifications'), tag: 'test' }, 300)
+      : 0;
+    redirect(ctx, href(ctx, '/dashboard/notifications', n ? { ok: 'alertTestSent' } : { error: 'med.err.testFailed' }));
+  });
+
+  r.post('/dashboard/notifications/email', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    await setDailyEmail(ctx.deps.db, user.id, formValue(ctx, 'dailyEmail') === 'yes');
+    redirect(ctx, href(ctx, '/dashboard/notifications', { ok: 'alertSaved' }));
+  });
+
   r.get('/dashboard/plan', async (ctx) => {
     const user = requireDoctor(ctx);
     if (user) sendHtml(ctx, 200, planPage(ctx, await getOwnDoctor(ctx.deps.db, user.id), ok(ctx)));

@@ -8,6 +8,7 @@ import { sendDueReminders } from '../services/medReminders.js';
 import { keepDemoQueue } from '../services/demoQueue.js';
 import { purgePendingUploads } from '../services/facilityDocuments.js';
 import { purgePasswordResets } from '../services/passwordReset.js';
+import { deliverDoctorAlerts, queueDailyEmails, purgeDoctorAlerts } from '../services/doctorAlerts.js';
 
 /**
  * Queues reminders exactly once: the UPDATE … RETURNING claims each
@@ -59,6 +60,7 @@ export async function cleanup(deps: Deps): Promise<void> {
   // Files from sign-up forms that were never completed.
   await purgePendingUploads(deps);
   await purgePasswordResets(deps.db);
+  await purgeDoctorAlerts(deps.db);
 }
 
 export function startWorker(deps: Deps): () => void {
@@ -71,6 +73,8 @@ export function startWorker(deps: Deps): () => void {
     try {
       if (ticks % 12 === 0) await queueReminders(deps); // every minute
       if (ticks % 12 === 6) await sendDueReminders(deps); // medicine reminders, every minute
+      if (ticks % 12 === 9) await queueDailyEmails(deps); // doctors' morning email, checked every minute
+      await deliverDoctorAlerts(deps); // booking notifications, every 5 seconds
       if (deps.cfg.DEMO_MODE && ticks % 60 === 1) await keepDemoQueue(deps); // demo site: Yasmin always waiting today
       await deliverPending(deps.db, deps.sms, 20, deps.email);
       if (ticks % 720 === 0) await cleanup(deps); // hourly

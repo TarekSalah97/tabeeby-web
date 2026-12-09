@@ -1,4 +1,5 @@
-/* Tabeeby service worker: shows medicine reminders sent by the server, even when the site is closed.
+/* Tabeeby service worker: shows notifications sent by the server (medicine reminders for patients,
+   new bookings for doctors and secretaries), even when the site is closed.
    It does not cache pages or intercept requests. */
 'use strict';
 

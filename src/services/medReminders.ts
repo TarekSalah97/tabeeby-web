@@ -274,7 +274,7 @@ export async function setShowNames(db: Queryable, userId: string, show: boolean)
   await db.query('update users set reminder_show_names = $2 where id = $1', [userId, show]);
 }
 
-async function pushToUser(db: Queryable, push: PushSender, userId: string, payload: object, ttl: number): Promise<number> {
+export async function pushToUser(db: Queryable, push: PushSender, userId: string, payload: object, ttl: number): Promise<number> {
   const { rows } = await db.query<{ id: string; endpoint: string; p256dh: string; auth: string }>(
     'select id, endpoint, p256dh, auth from push_subscriptions where user_id = $1',
     [userId],

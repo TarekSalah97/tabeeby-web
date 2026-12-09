@@ -626,6 +626,25 @@ document.addEventListener('click', function (e) {
 })();
 
 
+// Dashboard: suggest turning on booking notifications when this device doesn't get them yet.
+(function () {
+  var box = document.querySelector('[data-push-nudge]');
+  if (!box) return;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+  if (Notification.permission === 'denied') return;
+  try { if (window.sessionStorage.getItem('tabeeby-push-later')) return; } catch (e) { /* storage blocked: still show */ }
+  navigator.serviceWorker.getRegistration('/').then(function (reg) {
+    return reg ? reg.pushManager.getSubscription() : null;
+  }).then(function (sub) {
+    if (!sub) box.hidden = false;
+  }).catch(function () { /* leave it hidden */ });
+  var later = box.querySelector('[data-push-nudge-later]');
+  if (later) later.addEventListener('click', function () {
+    box.hidden = true;
+    try { window.sessionStorage.setItem('tabeeby-push-later', '1'); } catch (e) { /* ignore */ }
+  });
+})();
+
 // Big phone photos are made smaller before upload (still sharp enough to read a licence), so
 // several photos fit in one form and upload quickly on mobile data. PDFs and anything the browser
 // can't draw (e.g. HEIC outside Safari) are sent as they are; the server accepts those too.

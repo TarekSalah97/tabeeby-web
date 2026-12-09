@@ -1237,3 +1237,9 @@ tr[hidden] { display: none !important; }
 .rxf-item > span { display: grid; gap: 2px; }
 .rxf-dose { display: block; }
 .rxf > summary .small { margin-inline-start: 8px; }
+
+/* Dashboard: "turn on booking notifications" suggestion */
+.push-nudge { border: 1px solid #efc9ae; background: var(--accent-tint); color: #6d2f0c; border-radius: 14px; padding: 12px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.push-nudge[hidden] { display: none; }
+.push-nudge p { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.push-nudge svg { flex: none; width: 20px; height: 20px; }

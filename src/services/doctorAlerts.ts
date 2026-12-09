@@ -2,7 +2,7 @@ import type { Deps } from '../http/context.js';
 import type { Db, Queryable } from '../db/db.js';
 import { COUNTRY_CODES, COUNTRIES, tzOf } from '../domain/country.js';
 import { addDays, todayIn } from '../domain/time.js';
-import { translator, formatDateTime, formatDate, formatTime, formatNumber, type Locale } from '../i18n/index.js';
+import { translator, formatDateTime, formatDate, formatShortDate, formatTime, formatNumber, type Locale } from '../i18n/index.js';
 import { enqueueEmail } from './outbox.js';
 import { pushToUser } from './medReminders.js';
 import { log, errorFields } from '../log.js';
@@ -33,8 +33,8 @@ export const DAILY_EMAIL_UNTIL_HOUR = 12;
 
 /** Queues the notifications in the caller's transaction, for everyone on the practice who turned them on. */
 export async function queueDoctorAlert(tx: Queryable, kind: AlertKind, appointmentId: string): Promise<number> {
-  const { rows } = await tx.query<{ starts_at: Date; patient: string | null; clinic: string; country: string; plan: string; user_id: string; locale: Locale; is_doctor: boolean }>(
-    `select a.starts_at, coalesce(p.full_name, a.walk_in_name) as patient, c.name as clinic, d.country_code as country, d.plan,
+  const { rows } = await tx.query<{ starts_at: Date; ends_at: Date; queue: boolean; patient: string | null; clinic: string; country: string; plan: string; user_id: string; locale: Locale; is_doctor: boolean }>(
+    `select a.starts_at, a.ends_at, a.queue, coalesce(p.full_name, a.walk_in_name) as patient, c.name as clinic, d.country_code as country, d.plan,
             r.user_id, coalesce(r.locale, 'ar') as locale, r.is_doctor
        from appointments a
        join doctors d on d.user_id = a.doctor_id
@@ -58,7 +58,13 @@ export async function queueDoctorAlert(tx: Queryable, kind: AlertKind, appointme
     const url = r.is_doctor && r.plan === 'profile' ? `${prefix}/dashboard/bookings` : `${prefix}/dashboard?date=${day}`;
     const payload = {
       title: t(kind === 'booked' ? 'alert.push.bookedTitle' : 'alert.push.cancelledTitle'),
-      body: t('alert.push.body', { patient: r.patient ?? '—', when: formatDateTime(r.starts_at, r.locale, tzOf(r.country)), clinic: r.clinic }),
+      body: t('alert.push.body', {
+        patient: r.patient ?? '—',
+        when: r.queue
+          ? t('fcfs.smsWhen', { day: formatShortDate(r.starts_at, r.locale, tzOf(r.country)), from: formatTime(r.starts_at, r.locale, tzOf(r.country)), to: formatTime(r.ends_at, r.locale, tzOf(r.country)) })
+          : formatDateTime(r.starts_at, r.locale, tzOf(r.country)),
+        clinic: r.clinic,
+      }),
       url,
       tag: `appt-${appointmentId}`,
     };

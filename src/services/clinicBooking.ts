@@ -55,7 +55,8 @@ export async function clinicSlots(deps: Deps, db: Queryable, doctorId: string, c
     db,
     { BOOKING_MIN_LEAD_MINUTES: -RUNNING_SLOT_GRACE_MINUTES },
     [doctorId],
-    { fromDate: date, days: 1, now, clinicId },
+    // First come, first served: the per-period limit is for online bookings; the clinic can always add someone.
+    { fromDate: date, days: 1, now, clinicId, noPeriodLimit: true },
   );
   return (slots.get(doctorId) ?? []).filter((s) => s.endsAt.getTime() > now.getTime());
 }
@@ -139,16 +140,16 @@ export async function bookByClinic(deps: Deps, doctor: SessionUser, input: Clini
       const walkInPhone = patientId ? null : (source?.phone ?? walkIn!.phone);
 
       const { rows } = await tx.query<{ id: string }>(
-        `insert into appointments (doctor_id, clinic_id, patient_id, walk_in_name, walk_in_phone, booked_by, starts_at, ends_at, visit_type, reason, fee_egp, service_id, service_name, service_name_ar)
-         values ($1, $2, $3, $4, $5, 'doctor', $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
-        [doctor.id, clinic.id, patientId, walkInName, walkInPhone, slot.startsAt, slot.endsAt, visitType, reason || null, fee, service?.id ?? null, service?.name ?? null, service?.name_ar ?? null],
+        `insert into appointments (doctor_id, clinic_id, patient_id, walk_in_name, walk_in_phone, booked_by, starts_at, ends_at, visit_type, reason, fee_egp, service_id, service_name, service_name_ar, queue)
+         values ($1, $2, $3, $4, $5, 'doctor', $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
+        [doctor.id, clinic.id, patientId, walkInName, walkInPhone, slot.startsAt, slot.endsAt, visitType, reason || null, fee, service?.id ?? null, service?.name ?? null, service?.name_ar ?? null, !!slot.queue],
       );
       const id = rows[0]!.id;
 
       const target: BookingTarget = {
         clinicId: clinic.id, clinicName: clinic.name, clinicAddress: clinic.address, clinicPhone: clinic.phone,
         fee: clinic.fee, followUpFee: clinic.followUpFee, followUpDays: clinic.followUpDays,
-        doctorId: doctor.id, doctorName: doctor.fullName, doctorSlug: '', instapayAddress: null, startsAt: slot.startsAt, endsAt: slot.endsAt, country,
+        doctorId: doctor.id, doctorName: doctor.fullName, doctorSlug: '', instapayAddress: null, startsAt: slot.startsAt, endsAt: slot.endsAt, country, queue: !!slot.queue,
       };
       if (patientId) {
         const p = await tx.query<{ phone_e164: string; preferred_locale: Locale; full_name: string; email: string | null }>(

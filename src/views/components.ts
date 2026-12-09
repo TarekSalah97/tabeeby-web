@@ -1,7 +1,7 @@
 import { html, trusted, attrIf, type SafeHtml, type HtmlValue } from './html.js';
 import type { Ctx } from '../http/context.js';
 import { href } from '../http/context.js';
-import { formatNumber, type MessageKey } from '../i18n/index.js';
+import { formatNumber, formatShortDate, formatTime, formatDateTime, type MessageKey } from '../i18n/index.js';
 import { CSRF_FIELD } from '../auth/csrf.js';
 import type { FieldErrors } from '../services/accounts.js';
 import type { District, ReferenceData } from '../services/reference.js';
@@ -495,4 +495,17 @@ export function callButtons(ctx: Ctx, phones: readonly string[], cls = 'btn-outl
   if (!phones.length) return html``;
   if (phones.length === 1) return html`<a class="btn ${cls}" href="tel:${phones[0]!}">${icon.phone}${ctx.t('doctor.call')}</a>`;
   return html`${phones.map((p) => html`<a class="btn ${cls}" href="tel:${p}" dir="ltr">${icon.phone}${formatEgyptPhone(p)}</a>`)}`;
+}
+
+/**
+ * When a visit is: "Thu 10 Dec · 6:30 pm", or for a first come, first served period
+ * "Thu 10 Dec · 6:00 pm – 10:00 pm".
+ */
+export function visitWhen(ctx: Ctx, v: { startsAt: Date; endsAt: Date; queue: boolean }, tz: string): string {
+  return v.queue ? `${formatShortDate(v.startsAt, ctx.locale, tz)} · ${periodText(ctx, v, tz)}` : formatDateTime(v.startsAt, ctx.locale, tz);
+}
+
+/** "6:00 pm – 10:00 pm" (first-strong isolated so it reads right inside Arabic and English). */
+export function periodText(ctx: Ctx, v: { startsAt: Date; endsAt: Date }, tz: string): string {
+  return `\u2068${ctx.t('fcfs.range', { from: formatTime(v.startsAt, ctx.locale, tz), to: formatTime(v.endsAt, ctx.locale, tz) })}\u2069`;
 }

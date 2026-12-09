@@ -17,7 +17,7 @@ import { audit } from './audit.js';
 import { closeOnBooking, notifyWaitlist } from './waitlist.js';
 import { queueDoctorAlert } from './doctorAlerts.js';
 import { addStrike, pausedDoctors } from './reliability.js';
-import { translator, formatDateTime, type Locale } from '../i18n/index.js';
+import { translator, formatDateTime, formatShortDate, formatTime, type Locale } from '../i18n/index.js';
 import { DomainError, notFound, tooManyRequests } from '../http/errors.js';
 
 export interface BookingRequest {
@@ -63,6 +63,8 @@ export interface BookingTarget {
   endsAt: Date;
   /** The doctor's country: its clock and currency. */
   country: CountryCode;
+  /** First come, first served: startsAt–endsAt is the period the patient may come in. */
+  queue: boolean;
 }
 
 /**
@@ -72,9 +74,9 @@ export interface BookingTarget {
 export async function resolveSlot(deps: Deps, db: Queryable, clinicId: string, startsAt: Date): Promise<BookingTarget> {
   const { rows } = await db.query<{
     clinic_id: string; name: string; address: string; fee_egp: number | null; follow_up_fee_egp: number | null; follow_up_days: number;
-    phone_e164: string | null; doctor_id: string; full_name: string; slug: string; instapay_address: string | null; country_code: string;
+    phone_e164: string | null; doctor_id: string; full_name: string; slug: string; instapay_address: string | null; country_code: string; queue_mode: boolean;
   }>(
-    `select c.id as clinic_id, c.name, c.address, c.fee_egp, c.follow_up_fee_egp, c.follow_up_days, c.phone_e164,
+    `select c.id as clinic_id, c.name, c.address, c.fee_egp, c.follow_up_fee_egp, c.follow_up_days, c.phone_e164, c.queue_mode,
             d.user_id as doctor_id, u.full_name, d.slug, d.country_code,
             -- Profile-only doctors have no payments screen to confirm InstaPay transfers.
             case when d.plan = 'clinic' then d.instapay_address end as instapay_address
@@ -87,6 +89,8 @@ export async function resolveSlot(deps: Deps, db: Queryable, clinicId: string, s
   if ((await pausedDoctors(db, deps.cfg, [c.doctor_id])).size) throw new DomainError('booking.doctorPaused');
   if (Number.isNaN(startsAt.getTime())) throw new DomainError('booking.slotUnavailable');
   const country = countryOr(c.country_code);
+  // A period's places are counted under this lock, so two patients can't take the last one together.
+  if (c.queue_mode) await db.query('select 1 from clinics where id = $1 for update', [clinicId]);
   const date = toZoned(startsAt, tzOf(country)).date;
   const slots = await slotsForDoctors(db, deps.cfg, [c.doctor_id], { fromDate: date, days: 1, now: deps.now(), clinicId });
   const slot = slots.get(c.doctor_id)?.find((s) => s.startsAt.getTime() === startsAt.getTime());
@@ -108,6 +112,7 @@ export async function resolveSlot(deps: Deps, db: Queryable, clinicId: string, s
     startsAt: slot.startsAt,
     endsAt: slot.endsAt,
     country,
+    queue: !!slot.queue,
   };
 }
 
@@ -160,7 +165,11 @@ export interface BookedNotice {
 export async function queueBookedNotices(deps: Deps, tx: Queryable, to: BookedNotice, target: BookingTarget): Promise<void> {
   const t = translator(to.locale);
   const link = `${deps.cfg.PUBLIC_ORIGIN}${to.locale === 'en' ? '/en' : ''}/appointments`;
-  const when = formatDateTime(target.startsAt, to.locale, tzOf(target.country));
+  const tz = tzOf(target.country);
+  // First come, first served: the whole period, and that the patient is seen by arrival.
+  const when = target.queue
+    ? t('fcfs.smsWhen', { day: formatShortDate(target.startsAt, to.locale, tz), from: formatTime(target.startsAt, to.locale, tz), to: formatTime(target.endsAt, to.locale, tz) })
+    : formatDateTime(target.startsAt, to.locale, tz);
   await enqueueSms(tx, to.phone, t('sms.booked', { doctor: target.doctorName, when, clinic: target.clinicName, link }));
   if (to.email) {
     await enqueueEmail(
@@ -193,9 +202,9 @@ export async function book(deps: Deps, patient: SessionUser, req: BookingRequest
       const visit = await quote(tx, patient.id, target, req.serviceId);
       const payChoice = checkPayChoice(req.payChoice, target, visit.fee);
       const { rows } = await tx.query<{ id: string }>(
-        `insert into appointments (doctor_id, clinic_id, patient_id, starts_at, ends_at, visit_type, reason, fee_egp, service_id, service_name, service_name_ar, pay_choice)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
-        [target.doctorId, target.clinicId, patient.id, target.startsAt, target.endsAt, visit.type, reason || null, visit.fee, visit.serviceId ?? null, visit.serviceName ?? null, visit.serviceNameAr ?? null, payChoice],
+        `insert into appointments (doctor_id, clinic_id, patient_id, starts_at, ends_at, visit_type, reason, fee_egp, service_id, service_name, service_name_ar, pay_choice, queue)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
+        [target.doctorId, target.clinicId, patient.id, target.startsAt, target.endsAt, visit.type, reason || null, visit.fee, visit.serviceId ?? null, visit.serviceName ?? null, visit.serviceNameAr ?? null, payChoice, target.queue],
       );
       const id = rows[0]!.id;
       await closeOnBooking(tx, tzOf(target.country), patient.id, target.clinicId, target.startsAt);
@@ -216,6 +225,9 @@ export async function book(deps: Deps, patient: SessionUser, req: BookingRequest
 export interface PatientAppointment {
   id: string;
   starts_at: Date;
+  ends_at: Date;
+  /** First come, first served: the patient may come any time between starts_at and ends_at. */
+  queue: boolean;
   status: AppointmentStatus;
   visit_type: 'new' | 'follow_up' | 'service';
   service_name: string | null;
@@ -249,7 +261,7 @@ export interface PatientAppointment {
 export async function listPatientAppointments(db: Queryable, patientId: string): Promise<PatientAppointment[]> {
   return (
     await db.query<PatientAppointment>(
-      `select a.id, a.starts_at, a.status, a.visit_type, a.service_name, a.service_name_ar, a.fee_egp, a.clinic_id, c.name as clinic_name, c.address as clinic_address, c.maps_url as clinic_maps_url,
+      `select a.id, a.starts_at, a.ends_at, a.queue, a.status, a.visit_type, a.service_name, a.service_name_ar, a.fee_egp, a.clinic_id, c.name as clinic_name, c.address as clinic_address, c.maps_url as clinic_maps_url,
               c.phone_e164 as clinic_phone, array_remove(array[c.phone_e164] || c.extra_phones, null) as clinic_phones, dist.name_en as district_en, dist.name_ar as district_ar,
               u.full_name as doctor_name, d.slug as doctor_slug, d.country_code as doctor_country, r.rating as my_rating,
               pay.amount_egp as paid_amount, pay.method as paid_method, a.cancelled_by,

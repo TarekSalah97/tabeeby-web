@@ -6,7 +6,7 @@ import { html, attrIf, type SafeHtml } from '../html.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
-import { alert, consentField, csrfField, directionsHref, icon, input, statusChip, starRow, errorSummary, visitLabel } from '../components.js';
+import { alert, consentField, csrfField, directionsHref, icon, input, statusChip, starRow, errorSummary, visitLabel, periodText } from '../components.js';
 import type { FieldErrors } from '../../services/accounts.js';
 import { formatDate, formatTime, formatShortDate, type MessageKey } from '../../i18n/index.js';
 import type { BookingTarget, PatientAppointment } from '../../services/booking.js';
@@ -84,7 +84,8 @@ export function confirmPage(
       ${o.error ? alert('error', ctx.t(o.error)) : ''}
       <dl class="summary">
         <div><dt>${ctx.t('book.with')}</dt><dd><a href="${href(ctx, `/doctors/${target.doctorSlug}`)}">${target.doctorName}</a></dd></div>
-        <div><dt>${ctx.t('book.when')}</dt><dd>${formatDate(target.startsAt, ctx.locale, tz)} · ${formatTime(target.startsAt, ctx.locale, tz)}</dd></div>
+        <div><dt>${ctx.t('book.when')}</dt><dd>${formatDate(target.startsAt, ctx.locale, tz)} · ${target.queue ? periodText(ctx, target, tz) : formatTime(target.startsAt, ctx.locale, tz)}</dd></div>
+        ${target.queue ? html`<div data-testid="book-queue"><dt>${ctx.t('fcfs.badge')}</dt><dd>${ctx.t('fcfs.confirmNote')}</dd></div>` : ''}
         <div><dt>${ctx.t('book.where')}</dt><dd>${target.clinicName}<br><span class="muted">${target.clinicAddress}</span></dd></div>
         ${services.length ? '' : feeRow(ctx, target, visit)}
       </dl>
@@ -126,8 +127,9 @@ export function appointmentsPage(
   const district = (a: PatientAppointment) => (ctx.locale === 'ar' ? a.district_ar : a.district_en);
 
   const upcomingRow = (a: PatientAppointment) => html`<li class="appt-card">
-    <div class="appt-when"><strong>${formatDate(a.starts_at, ctx.locale, at(a))}</strong><span class="appt-time">${formatTime(a.starts_at, ctx.locale, at(a))}</span></div>
+    <div class="appt-when"><strong>${formatDate(a.starts_at, ctx.locale, at(a))}</strong><span class="appt-time">${a.queue ? periodText(ctx, { startsAt: a.starts_at, endsAt: a.ends_at }, at(a)) : formatTime(a.starts_at, ctx.locale, at(a))}</span></div>
     <div class="stack-sm">
+      ${a.queue ? html`<span class="queue-badge" data-testid="appt-queue">${ctx.t('fcfs.badge')}</span><span class="small muted">${ctx.t('fcfs.comeAnyTime')}</span>` : ''}
       <span><a href="${href(ctx, `/doctors/${a.doctor_slug}`)}" dir="auto"><strong>${a.doctor_name}</strong></a> · <span dir="auto">${a.clinic_name}</span></span>
       <span class="muted" dir="auto">${a.clinic_address} · ${district(a)} · ${a.visit_type !== 'new' ? html`<bdi>${visitLabel(ctx, a)}</bdi> · ` : ''}${money(ctx, a.fee_egp, a.doctor_country)}</span>
       ${a.paid_amount !== null && a.paid_method ? paidChip(ctx, { amount: a.paid_amount, method: a.paid_method }, href(ctx, `/appointments/${a.id}/receipt`)) : ''}
@@ -163,7 +165,7 @@ export function appointmentsPage(
 
   const pastRow = (a: PatientAppointment) => html`<li class="appt-row">
     <div class="stack-sm">
-      <strong>${formatDate(a.starts_at, ctx.locale, at(a))} · ${formatTime(a.starts_at, ctx.locale, at(a))}</strong>
+      <strong>${formatDate(a.starts_at, ctx.locale, at(a))} · ${a.queue ? periodText(ctx, { startsAt: a.starts_at, endsAt: a.ends_at }, at(a)) : formatTime(a.starts_at, ctx.locale, at(a))}</strong>
       <span><a href="${href(ctx, `/doctors/${a.doctor_slug}`)}" dir="auto">${a.doctor_name}</a> · <span dir="auto">${a.clinic_name}</span></span>
       <div class="row-wrap">${statusChip(ctx, a.status)}${a.my_rating ? starRow(ctx, a.my_rating) : ''}</div>
       ${a.paid_amount !== null && a.paid_method ? paidChip(ctx, { amount: a.paid_amount, method: a.paid_method }, href(ctx, `/appointments/${a.id}/receipt`)) : ''}
@@ -269,7 +271,8 @@ export function guestConfirmPage(
       <h1>${ctx.t('book.title')}</h1>
       <dl class="summary">
         <div><dt>${ctx.t('book.with')}</dt><dd><a href="${href(ctx, `/doctors/${target.doctorSlug}`)}">${target.doctorName}</a></dd></div>
-        <div><dt>${ctx.t('book.when')}</dt><dd>${formatDate(target.startsAt, ctx.locale, tz)} · ${formatTime(target.startsAt, ctx.locale, tz)}</dd></div>
+        <div><dt>${ctx.t('book.when')}</dt><dd>${formatDate(target.startsAt, ctx.locale, tz)} · ${target.queue ? periodText(ctx, target, tz) : formatTime(target.startsAt, ctx.locale, tz)}</dd></div>
+        ${target.queue ? html`<div data-testid="book-queue"><dt>${ctx.t('fcfs.badge')}</dt><dd>${ctx.t('fcfs.confirmNote')}</dd></div>` : ''}
         <div><dt>${ctx.t('book.where')}</dt><dd>${target.clinicName}<br><span class="muted">${target.clinicAddress}</span></dd></div>
         ${o.services?.length ? '' : feeRow(ctx, target, { type: 'new', fee: target.fee })}
       </dl>

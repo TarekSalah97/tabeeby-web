@@ -9,7 +9,7 @@ import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
 import { DESCRIPTION_MIN, DESCRIPTION_MAX } from '../../services/symptomChecker.js';
 import { alert, csrfField, directionsHref, districtOptionGroups, cityOptions, placeName, placeForMaps, icon, initials, ratingBadge, select, starRow, yearsLabel, doctorAvatar, subMap, searchTabs } from '../components.js';
-import { callButtons } from '../components.js';
+import { callButtons, periodText } from '../components.js';
 import { pick, formatShortDate, formatTime, formatNumber, formatFullDate, type MessageKey } from '../../i18n/index.js';
 import type { ReferenceData } from '../../services/reference.js';
 import type { DoctorCard, PublicProfile, SearchFilters } from '../../services/search.js';
@@ -218,7 +218,14 @@ function slotLabel(ctx: Ctx, s: Slot, country: CountryCode): string {
   const tz = tzOf(country);
   const today = todayIn(tz, ctx.deps.now());
   const day = s.date === today ? ctx.t('common.today') : s.date === addDays(today, 1) ? ctx.t('common.tomorrow') : formatShortDate(s.startsAt, ctx.locale, tz);
-  return `${day} · ${formatTime(s.startsAt, ctx.locale, tz)}`;
+  return `${day} · ${s.queue ? periodText(ctx, s, tz) : formatTime(s.startsAt, ctx.locale, tz)}`;
+}
+
+/** A bookable time, or for first come, first served a period with the places left. */
+function slotChip(ctx: Ctx, slug: string, s: Slot, tz: string): SafeHtml {
+  if (!s.queue) return html`<a class="slot" href="${bookHref(ctx, slug, s)}">${formatTime(s.startsAt, ctx.locale, tz)}</a>`;
+  return html`<a class="slot period" href="${bookHref(ctx, slug, s)}" data-testid="period"><span>${periodText(ctx, s, tz)}</span>
+    <span class="slot-left">${s.queue.left === 1 ? ctx.t('fcfs.placesLeftOne') : ctx.t('fcfs.placesLeft', { n: formatNumber(s.queue.left, ctx.locale) })}</span></a>`;
 }
 
 export function bookHref(ctx: Ctx, slug: string, s: Slot): string {
@@ -475,6 +482,7 @@ export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, book
               <strong dir="auto">${c.name}</strong>
               <span class="muted" dir="auto">${c.address}${dist ? html` · ${placeName(ctx, dist)}` : ''}</span>
               <span class="fee">${money(ctx, c.fee, d.country)}</span>
+              ${c.queue ? html`<span class="queue-badge" data-testid="clinic-queue">${ctx.t('fcfs.badge')}</span><span class="small muted">${ctx.t('fcfs.clinicNote')}</span>` : ''}
               <ul class="hours">${rules.map((r) => html`<li><span>${ctx.t.dynamic(`weekday.${r.weekday}`)}</span><span dir="ltr">${r.start}–${r.end}</span></li>`)}</ul>
               <div class="row-wrap">
                 ${callButtons(ctx, c.phones, 'btn-outline btn-sm')}
@@ -503,6 +511,7 @@ export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, book
       ${booking.notice ? alert('success', ctx.t(booking.notice)) : ''}
       ${booking.paused ? alert('warning', ctx.t('booking.doctorPaused')) : ''}
       ${clinic ? html`<div class="fee-row"><span class="muted">${ctx.t('search.feeLabel')}</span><strong>${money(ctx, clinic.fee, d.country)}</strong></div>` : ''}
+      ${clinic?.queue ? html`<p class="queue-badge">${ctx.t('fcfs.badge')}</p>` : ''}
       ${clinic && clinic.followUpFee !== null && (clinic.fee === null || clinic.followUpFee < clinic.fee)
         ? html`<div class="fee-row"><span class="muted">${ctx.t('doctor.followUpFee', { days: clinic.followUpDays })}</span><strong>${money(ctx, clinic.followUpFee, d.country)}</strong></div>`
         : ''}
@@ -527,9 +536,9 @@ export function profilePage(ctx: Ctx, ref: ReferenceData, d: PublicProfile, book
               (day) => html`<a class="day${day.date === booking.date ? ' selected' : ''}" aria-current="${day.date === booking.date ? 'date' : 'false'}"
                 href="${href(ctx, `/doctors/${d.slug}`, { clinic: booking.clinicId, date: day.date })}#book-title">${formatShortDate(day.first, ctx.locale, tz)}</a>`,
             )}</div></div>
-          <div class="stack-sm"><span class="label">${ctx.t('doctor.chooseTime')}</span>
-            <div class="slot-grid">${daySlots.map((s) => html`<a class="slot" href="${bookHref(ctx, d.slug, s)}">${formatTime(s.startsAt, ctx.locale, tz)}</a>`)}</div>
-            <p class="hint">${ctx.t('doctor.slotHint')}</p></div>`
+          <div class="stack-sm"><span class="label">${ctx.t(clinic?.queue ? 'fcfs.choosePeriod' : 'doctor.chooseTime')}</span>
+            <div class="slot-grid">${daySlots.map((s) => slotChip(ctx, d.slug, s, tz))}</div>
+            <p class="hint">${ctx.t(clinic?.queue ? 'fcfs.periodHint' : 'doctor.slotHint')}</p></div>`
         : html`<p class="muted">${ctx.t('doctor.noTimes')}</p>`}
       ${waitlistBlock(ctx, d, booking)}
       <p class="hint center">${ctx.t('doctor.payAtClinic')}</p>

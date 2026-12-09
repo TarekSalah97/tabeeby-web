@@ -27,12 +27,16 @@ const RANK: Record<AppointmentStatus, number> = {
  * The day's list in working order: a visit finished in the last 3 minutes first (time to book a
  * follow-up), then whoever is with the doctor, then everyone still to be seen in booked-time order,
  * and finished, missed and cancelled visits at the end. Stable for equal keys.
+ * First come, first served visits share their period's start: inside it, those who arrived come
+ * first in the order they arrived, then those not here yet.
  */
-export function orderSchedule<T extends { status: AppointmentStatus; starts_at: Date; completed_at?: Date | null }>(list: readonly T[], now?: Date): T[] {
+export function orderSchedule<T extends { status: AppointmentStatus; starts_at: Date; completed_at?: Date | null; queue?: boolean; arrived_at?: Date | null }>(list: readonly T[], now?: Date): T[] {
   const rank = (a: T) => (now && isJustFinished(a, now) ? -1 : RANK[a.status]);
+  const here = (a: T) => (a.queue && a.status === 'confirmed' ? 1 : 0);
+  const arrived = (a: T) => (a.queue && a.arrived_at ? a.arrived_at.getTime() : 0);
   return list
     .map((a, i) => ({ a, i, r: rank(a) }))
-    .sort((x, y) => x.r - y.r || x.a.starts_at.getTime() - y.a.starts_at.getTime() || x.i - y.i)
+    .sort((x, y) => x.r - y.r || x.a.starts_at.getTime() - y.a.starts_at.getTime() || here(x.a) - here(y.a) || arrived(x.a) - arrived(y.a) || x.i - y.i)
     .map(({ a }) => a);
 }
 

@@ -255,12 +255,16 @@ export interface ClinicRow {
   is_active: boolean;
   /** Exact location from a map app (optional). */
   maps_url: string | null;
+  /** First come, first served: patients book a period, not a time. */
+  queue_mode: boolean;
+  /** Most Tabeeby bookings per period when queue_mode. */
+  queue_max: number | null;
 }
 
 export async function listOwnClinics(db: Queryable, doctorId: string): Promise<ClinicRow[]> {
   return (
     await db.query<ClinicRow>(
-      'select id, name, district_id, address, phone_e164, extra_phones, fee_egp, follow_up_fee_egp, follow_up_days, is_active, maps_url from clinics where doctor_id = $1 order by created_at',
+      'select id, name, district_id, address, phone_e164, extra_phones, fee_egp, follow_up_fee_egp, follow_up_days, is_active, maps_url, queue_mode, queue_max from clinics where doctor_id = $1 order by created_at',
       [doctorId],
     )
   ).rows;
@@ -278,7 +282,13 @@ export interface ClinicInput {
   /** Share link from a map app, or coordinates; empty = none. */
   mapsUrl: string;
   isActive: boolean;
+  /** First come, first served (booked by period). */
+  queueMode: boolean;
+  /** Most bookings per period, required with queueMode. */
+  queueMax: string;
 }
+
+export const QUEUE_MAX_LIMIT = 300;
 
 export const parseFee = (raw: string): number => {
   const digits = normalizeDigits(raw).replace(/[,\s]/g, '');
@@ -289,7 +299,7 @@ export const parseFee = (raw: string): number => {
 export async function validateClinic(
   db: Queryable,
   input: ClinicInput,
-): Promise<{ errors: FieldErrors; phones: string[]; fee: number | null; followUpFee: number | null; followUpDays: number; mapsUrl: string | null; country: CountryCode }> {
+): Promise<{ errors: FieldErrors; phones: string[]; fee: number | null; followUpFee: number | null; followUpDays: number; mapsUrl: string | null; country: CountryCode; queueMax: number | null }> {
   const errors: FieldErrors = {};
   const ref = await getReference(db);
   if (input.name.trim().length < 2 || input.name.trim().length > 120) errors['name'] = 'clinics.nameInvalid';
@@ -313,7 +323,13 @@ export async function validateClinic(
   if (parsed === 'invalid') errors['phone'] = 'fac.phonesInvalid';
   const mapsUrl = normalizeMapsUrl(input.mapsUrl);
   if (mapsUrl === 'invalid') errors['mapsUrl'] = 'fac.mapsInvalid';
-  return { errors, phones: parsed === 'invalid' ? [] : parsed, fee, followUpFee, followUpDays, mapsUrl: mapsUrl === 'invalid' ? null : mapsUrl, country: district?.country_code ?? 'EG' };
+  let queueMax: number | null = null;
+  if (input.queueMode) {
+    const digits = normalizeDigits(input.queueMax).trim();
+    queueMax = /^\d{1,3}$/.test(digits) ? Number(digits) : NaN;
+    if (!Number.isInteger(queueMax) || queueMax < 1 || queueMax > QUEUE_MAX_LIMIT) errors['queueMax'] = 'clinics.queueMaxInvalid';
+  }
+  return { errors, phones: parsed === 'invalid' ? [] : parsed, fee, followUpFee, followUpDays, mapsUrl: mapsUrl === 'invalid' ? null : mapsUrl, country: district?.country_code ?? 'EG', queueMax: errors['queueMax'] ? null : queueMax };
 }
 
 /**
@@ -331,22 +347,22 @@ export async function hasPlaceInOtherCountry(db: Queryable, table: 'clinics' | '
 }
 
 export async function saveClinic(deps: Deps, doctorId: string, clinicId: string | null, input: ClinicInput): Promise<FieldErrors> {
-  const { errors, phones, fee, followUpFee, followUpDays, mapsUrl, country } = await validateClinic(deps.db, input);
+  const { errors, phones, fee, followUpFee, followUpDays, mapsUrl, country, queueMax } = await validateClinic(deps.db, input);
   if (!errors['district'] && (await hasPlaceInOtherCountry(deps.db, 'clinics', doctorId, clinicId, country))) errors['district'] = 'country.mixed';
   if (Object.keys(errors).length) return errors;
-  const values = [doctorId, input.name.trim(), input.districtId, input.address.trim(), phones[0] ?? null, fee, input.isActive, followUpFee, followUpDays, phones.slice(1), mapsUrl];
+  const values = [doctorId, input.name.trim(), input.districtId, input.address.trim(), phones[0] ?? null, fee, input.isActive, followUpFee, followUpDays, phones.slice(1), mapsUrl, input.queueMode, queueMax];
   if (clinicId) {
     const r = await deps.db.query(
       `update clinics set name = $2, district_id = $3, address = $4, phone_e164 = $5, fee_egp = $6, is_active = $7,
-              follow_up_fee_egp = $8, follow_up_days = $9, extra_phones = $10::text[], maps_url = $11, updated_at = now()
-        where id = $12 and doctor_id = $1`,
+              follow_up_fee_egp = $8, follow_up_days = $9, extra_phones = $10::text[], maps_url = $11, queue_mode = $12, queue_max = $13, updated_at = now()
+        where id = $14 and doctor_id = $1`,
       [...values, clinicId],
     );
     if (r.rowCount === 0) throw notFound();
   } else {
     await deps.db.query(
-      `insert into clinics (doctor_id, name, district_id, address, phone_e164, fee_egp, is_active, follow_up_fee_egp, follow_up_days, extra_phones, maps_url)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11)`,
+      `insert into clinics (doctor_id, name, district_id, address, phone_e164, fee_egp, is_active, follow_up_fee_egp, follow_up_days, extra_phones, maps_url, queue_mode, queue_max)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, $13)`,
       values,
     );
   }

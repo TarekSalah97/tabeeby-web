@@ -10,7 +10,7 @@ import { html, attrIf, type SafeHtml } from '../html.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
-import { alert, csrfField, icon, input, ratingBadge, select, statusChip, errorSummary, yearsLabel, doctorAvatar, visitLabel, monthCalendar, dictateAttrs, districtOptionGroups, cityOptions, subspecialtyChecks, dayStrip } from '../components.js';
+import { periodText, alert, csrfField, icon, input, ratingBadge, select, statusChip, errorSummary, yearsLabel, doctorAvatar, visitLabel, monthCalendar, dictateAttrs, districtOptionGroups, cityOptions, subspecialtyChecks, dayStrip } from '../components.js';
 import { pick, formatDate, formatTime, formatShortDate, formatNumber, type MessageKey } from '../../i18n/index.js';
 import type { ReferenceData } from '../../services/reference.js';
 import type { FieldErrors } from '../../services/accounts.js';
@@ -189,6 +189,12 @@ export function todayPage(
   // Seconds until the first just-finished visit drops to the end, so the page can reorder itself then.
   const freshEnds = o.appointments.filter((a) => isJustFinished(a, now)).map((a) => a.completed_at!.getTime() + JUST_FINISHED_MS - now.getTime());
   const reorderIn = freshEnds.length ? Math.ceil(Math.min(...freshEnds) / 1000) + 1 : 0;
+  // First come, first served: each arrived patient's turn in their period (by arrival time).
+  const arrivalTurn = new Map<string, number>();
+  for (const a of [...o.appointments].filter((x) => x.queue && x.arrived_at && x.status !== 'cancelled').sort((x, y) => x.arrived_at!.getTime() - y.arrived_at!.getTime())) {
+    const key = a.starts_at.getTime();
+    arrivalTurn.set(a.id, [...arrivalTurn.keys()].filter((id) => o.appointments.find((x) => x.id === id)!.starts_at.getTime() === key).length + 1);
+  }
   const rows = orderSchedule(o.appointments, now)
     .filter((a) => (show === 'completed' ? a.status === 'completed' : show === 'waiting' ? a.status === 'arrived' : true))
     .filter((a) => matchesSchedule(q, a.patient_name, a.patient_phone));
@@ -305,11 +311,15 @@ export function todayPage(
             <thead><tr><th scope="col">${ctx.t('dash.time')}</th><th scope="col">${ctx.t('dash.patient')}</th><th scope="col">${ctx.t('dash.clinic')}</th>
               <th scope="col">${ctx.t('dash.type')}</th><th scope="col">${ctx.t('dash.reason')}</th><th scope="col">${ctx.t('dash.status')}</th><th scope="col">${ctx.t('dash.action')}</th></tr></thead>
             <tbody>${rows.map((a) => {
+              const turn = arrivalTurn.get(a.id);
               const next = nextDoctorAction(a.status);
               const started = ctx.deps.now().getTime() >= a.starts_at.getTime();
               const fresh = isJustFinished(a, now);
               return html`<tr class="${a.status === 'in_consultation' ? 'row-active' : fresh ? 'row-just-done' : FINISHED.has(a.status) ? 'row-done' : ''}" data-search="${searchSpace(a)}"${attrIf(fresh, 'data-testid="just-finished"')}>
-                <td class="nowrap cell-time" data-label="${ctx.t('dash.time')}"><strong>${formatTime(a.starts_at, ctx.locale, tz)}</strong></td>
+                <td class="nowrap cell-time" data-label="${ctx.t('dash.time')}">${a.queue
+                  ? html`<span class="stack-sm" data-testid="queue-cell">${turn ? html`<strong>${ctx.t('fcfs.turn', { n: formatNumber(turn, ctx.locale) })}</strong><span class="small muted">${ctx.t('fcfs.arrivedAt', { time: formatTime(a.arrived_at!, ctx.locale, tz) })}</span>` : html`<span class="queue-badge">${ctx.t('fcfs.badge')}</span>`}
+                      <span class="small muted">${periodText(ctx, { startsAt: a.starts_at, endsAt: a.ends_at }, tz)}</span></span>`
+                  : html`<strong>${formatTime(a.starts_at, ctx.locale, tz)}</strong>`}</td>
                 <td class="cell-patient" data-label="${ctx.t('dash.patient')}"><span class="stack-sm"><strong dir="auto">${a.patient_name}</strong>${fresh ? html`<span class="chip status-confirmed">${ctx.t('sched.justFinished')}</span>` : ''}${
                   a.booked_by === 'doctor' || noShowsOf(a)
                     ? html`<span class="row-wrap tight">${a.booked_by === 'doctor' ? html`<span class="chip">${ctx.t('cbook.byClinic')}</span>` : ''}${
@@ -426,7 +436,7 @@ export function clinicsPage(
   };
   const form = (c: ClinicRow | null) => {
     const isTarget = (o.editing ?? null) === (c?.id ?? null);
-    const v = isTarget && o.values ? o.values : c ? { name: c.name, district: String(c.district_id), address: c.address, mapsUrl: c.maps_url ?? '', phone: phonesForForm(c.phone_e164, c.extra_phones, ctx.user?.country), fee: c.fee_egp === null ? '' : String(c.fee_egp), followUpFee: c.follow_up_fee_egp === null ? '' : String(c.follow_up_fee_egp), followUpDays: String(c.follow_up_days), active: c.is_active ? 'yes' : '' } : { active: 'yes', followUpDays: '14' };
+    const v = isTarget && o.values ? o.values : c ? { name: c.name, district: String(c.district_id), address: c.address, mapsUrl: c.maps_url ?? '', phone: phonesForForm(c.phone_e164, c.extra_phones, ctx.user?.country), fee: c.fee_egp === null ? '' : String(c.fee_egp), followUpFee: c.follow_up_fee_egp === null ? '' : String(c.follow_up_fee_egp), followUpDays: String(c.follow_up_days), active: c.is_active ? 'yes' : '', queueMode: c.queue_mode ? 'yes' : '', queueMax: c.queue_max === null ? '' : String(c.queue_max) } : { active: 'yes', followUpDays: '14' };
     const errors = isTarget ? o.errors : undefined;
     const idPrefix = c ? `c${c.id.slice(0, 8)}-` : 'new-';
     return html`<form method="post" action="${href(ctx, c ? `/dashboard/clinics/${c.id}` : '/dashboard/clinics')}" class="stack">
@@ -445,6 +455,12 @@ export function clinicsPage(
         ${input(ctx, { idPrefix, name: 'phone', label: ctx.t('clinics.phone'), type: 'tel', value: v['phone'], inputmode: 'tel', hint: ctx.t('phones.hint'), maxlength: 240, errors })}
         <div class="field"><label class="check"><input type="checkbox" name="active" value="yes"${attrIf(v['active'] === 'yes', 'checked')}><span>${ctx.t('clinics.active')}</span></label></div>
       </div>
+      <fieldset class="stack-sm queue-setting" data-testid="queue-setting">
+        <legend>${ctx.t('clinics.bookingMode')}</legend>
+        <label class="check"><input type="radio" name="queueMode" value=""${attrIf(v['queueMode'] !== 'yes', 'checked')}><span><strong>${ctx.t('clinics.modeSlots')}</strong><br><span class="small muted">${ctx.t('clinics.modeSlotsHint')}</span></span></label>
+        <label class="check"><input type="radio" name="queueMode" value="yes"${attrIf(v['queueMode'] === 'yes', 'checked')}><span><strong>${ctx.t('clinics.modeQueue')}</strong><br><span class="small muted">${ctx.t('clinics.modeQueueHint')}</span></span></label>
+        ${input(ctx, { idPrefix, name: 'queueMax', label: ctx.t('clinics.queueMax'), value: v['queueMax'], inputmode: 'numeric', hint: ctx.t('clinics.queueMaxHint'), errors })}
+      </fieldset>
       <div><button type="submit" class="btn btn-primary">${c ? ctx.t('clinics.update') : ctx.t('clinics.add')}</button></div>
     </form>`;
   };
@@ -496,6 +512,7 @@ export function hoursPage(
   const today = todayIn(tz, ctx.deps.now());
   const content = html`
     <div><h1>${ctx.t('hours.title')}</h1><p class="muted">${ctx.t('hours.lead')}</p></div>
+    ${clinics.some((c) => c.queue_mode) ? html`<p class="alert alert-info" data-testid="hours-queue-note">${ctx.t('fcfs.hoursNote')}</p>` : ''}
     <section class="panel stack">
       ${rules.length
         ? html`<div class="table-scroll"><table class="table"><thead><tr><th scope="col">${ctx.t('hours.weekday')}</th><th scope="col">${ctx.t('hours.clinic')}</th>
@@ -747,7 +764,7 @@ export function clinicBookPage(ctx: Ctx, doctor: OwnDoctor, v: ClinicBookView): 
         ${v.errors?.['start'] ? html`<p class="field-error" id="start-error">${ctx.t(v.errors['start'])}</p>` : ''}
         ${v.slots.length
           ? html`<div class="slot-grid slot-pick">${v.slots.map(
-              (s) => html`<label class="slot"><input type="radio" name="start" value="${s.startsAt.toISOString()}"${attrIf(chosen === s.startsAt.toISOString(), 'checked')} required><span>${formatTime(s.startsAt, ctx.locale, tz)}</span></label>`,
+              (s) => html`<label class="slot"><input type="radio" name="start" value="${s.startsAt.toISOString()}"${attrIf(chosen === s.startsAt.toISOString(), 'checked')} required><span>${s.queue ? periodText(ctx, s, tz) : formatTime(s.startsAt, ctx.locale, tz)}</span></label>`,
             )}</div>`
           : html`<p class="empty">${ctx.t('cbook.noSlots')}</p>`}
       </fieldset>

@@ -25,6 +25,16 @@ export interface LiveVisit {
   isToday: boolean;
   /** The clinic's clock (its country's). */
   tz: string;
+  /**
+   * The clinic has marked someone today (arrived, with the doctor, finished or no-show). Until then
+   * nobody is updating the queue, so no wait estimate is shown (it would only grow, and be wrong).
+   */
+  tracking: boolean;
+  /** Profile-only doctor: the clinic may also have patients booked outside Tabeeby. */
+  approximate: boolean;
+  /** First come, first served period (startsAt–endsAt). */
+  queue: boolean;
+  endsAt: Date;
 }
 
 function dayBounds(tz: string, day: string): [Date, Date] {
@@ -43,9 +53,12 @@ interface OwnRow {
   clinic_phone: string | null;
   clinic_phones: string[];
   doctor_country: string;
+  plan: string;
+  queue: boolean;
+  ends_at: Date;
 }
 
-const OWN_SELECT = `select a.id, a.starts_at, a.status, a.doctor_id, a.clinic_id, u.full_name as doctor_name, d.slug as doctor_slug, d.country_code as doctor_country,
+const OWN_SELECT = `select a.id, a.starts_at, a.ends_at, a.queue, a.status, a.doctor_id, a.clinic_id, u.full_name as doctor_name, d.slug as doctor_slug, d.country_code as doctor_country, d.plan,
         c.name as clinic_name, c.phone_e164 as clinic_phone, array_remove(array[c.phone_e164] || c.extra_phones, null) as clinic_phones
    from appointments a join doctors d on d.user_id = a.doctor_id join users u on u.id = a.doctor_id join clinics c on c.id = a.clinic_id`;
 
@@ -56,6 +69,7 @@ async function withEstimate(deps: Deps, own: OwnRow): Promise<LiveVisit> {
   const day = toZoned(own.starts_at, tz).date;
   const isToday = day === today;
   let estimate: QueueEstimate | null = null;
+  let tracking = false;
   if (isToday) {
     const [from, to] = dayBounds(tz, day);
     const { rows } = await deps.db.query<{
@@ -65,8 +79,10 @@ async function withEstimate(deps: Deps, own: OwnRow): Promise<LiveVisit> {
       status: AppointmentStatus;
       consult_started_at: Date | null;
       completed_at: Date | null;
+      queue: boolean;
+      arrived_at: Date | null;
     }>(
-      `select id, starts_at, ends_at, status, consult_started_at, completed_at from appointments
+      `select id, starts_at, ends_at, status, consult_started_at, completed_at, queue, arrived_at from appointments
         where doctor_id = $1 and clinic_id = $2 and starts_at >= $3 and starts_at < $4 and status <> 'cancelled'
         order by starts_at`,
       [own.doctor_id, own.clinic_id, from, to],
@@ -78,8 +94,15 @@ async function withEstimate(deps: Deps, own: OwnRow): Promise<LiveVisit> {
       status: r.status,
       consultStartedAt: r.consult_started_at,
       completedAt: r.completed_at,
+      queue: r.queue,
+      arrivedAt: r.arrived_at,
     }));
-    estimate = estimateQueue(visits, own.id, now);
+    // First come, first served: the clinic's usual visit length guides the wait until today's pace is known.
+    const usual = own.queue
+      ? (await deps.db.query<{ m: number | null }>('select min(slot_minutes)::int as m from schedule_rules where clinic_id = $1', [own.clinic_id])).rows[0]?.m ?? undefined
+      : undefined;
+    estimate = estimateQueue(visits, own.id, now, { visitMinutes: usual });
+    tracking = visits.some((v) => v.status !== 'confirmed');
   }
   return {
     id: own.id,
@@ -93,6 +116,10 @@ async function withEstimate(deps: Deps, own: OwnRow): Promise<LiveVisit> {
     estimate,
     isToday,
     tz,
+    tracking,
+    approximate: own.plan === 'profile',
+    queue: own.queue,
+    endsAt: own.ends_at,
   };
 }
 

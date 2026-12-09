@@ -1249,3 +1249,10 @@ tr[hidden] { display: none !important; }
 .upc-time { font-size: 1.1rem; }
 .upc-item.is-cancelled { opacity: .65; }
 .upc-item.is-cancelled strong[dir] { text-decoration: line-through; }
+
+/* First come, first served */
+.queue-setting { border: 1px solid var(--line, #dfe6e4); border-radius: 14px; padding: 12px 14px; margin: 0; }
+.queue-setting legend { font-weight: 700; padding: 0 6px; }
+.slot.period { display: flex; flex-direction: column; gap: 2px; min-width: 9rem; }
+.slot.period .slot-left { font-size: .8rem; font-weight: 600; opacity: .8; }
+.queue-badge { display: inline-flex; align-items: center; gap: 6px; background: var(--accent-tint); color: #6d2f0c; border-radius: 999px; padding: 3px 10px; font-size: .85rem; font-weight: 700; }

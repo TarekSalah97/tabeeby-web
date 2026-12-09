@@ -4,7 +4,7 @@ import { userTz } from '../../http/context.js';
 import { formatDate, formatTime, formatNumber, type MessageKey } from '../../i18n/index.js';
 import { formatEgyptMobile } from '../../domain/phone.js';
 import { toZoned } from '../../domain/time.js';
-import { statusChip, visitLabel } from '../components.js';
+import { statusChip, visitLabel, periodText } from '../components.js';
 import type { OwnDoctor } from '../../services/doctors.js';
 import { UPCOMING_DAYS, type UpcomingBooking } from '../../services/dashboard.js';
 import { shell } from './dashboard.js';
@@ -30,7 +30,7 @@ export function bookingsPage(ctx: Ctx, doctor: OwnDoctor, list: UpcomingBooking[
             <ul class="stack-sm">${items.map(
               (b) => html`<li class="panel upc-item${b.status === 'cancelled' ? ' is-cancelled' : ''}" data-testid="upc-item">
                 <div class="row-between">
-                  <strong class="upc-time">${formatTime(b.starts_at, ctx.locale, tz)}</strong>
+                  <strong class="upc-time">${b.queue ? periodText(ctx, { startsAt: b.starts_at, endsAt: b.ends_at }, tz) : formatTime(b.starts_at, ctx.locale, tz)}</strong>
                   ${b.status === 'cancelled' ? statusChip(ctx, 'cancelled') : html`<span class="small muted">${visitLabel(ctx, b)}</span>`}
                 </div>
                 <div class="row-between">

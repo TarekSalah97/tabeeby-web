@@ -1,5 +1,5 @@
 import { html, type SafeHtml } from '../html.js';
-import { callButtons } from '../components.js';
+import { callButtons, periodText } from '../components.js';
 import type { Ctx } from '../../http/context.js';
 import { href } from '../../http/context.js';
 import { layout } from '../layout.js';
@@ -30,6 +30,7 @@ function headline(ctx: Ctx, v: LiveVisit): SafeHtml {
   if (!e || e.stage === 'closed') return html`<p class="queue-big">${ctx.t('queue.closed')}</p>`;
   if (e.stage === 'done') return html`<p class="queue-big">${ctx.t('queue.done')}</p>`;
   if (e.stage === 'with_doctor') return html`<p class="queue-big">${ctx.t('queue.withDoctorNow')}</p>`;
+  if (!v.tracking) return html`<p class="queue-big queue-waiting-start" data-testid="queue-not-started">${ctx.t('queue.notStarted')}</p>`;
   if (e.waitMin === 0) return html`<p class="queue-big">${ctx.t('queue.anyMinute')}</p>`;
   return html`<p class="queue-big"><span class="queue-mins">${iso(`${e.waitMin}–${e.waitMax}`)}</span> ${ctx.t('queue.min')}</p>`;
 }
@@ -47,7 +48,8 @@ function steps(ctx: Ctx, stage: QueueStage): SafeHtml {
 export function queueCard(ctx: Ctx, v: LiveVisit, o: { full?: boolean } = {}): SafeHtml {
   const tz = v.tz;
   const e = v.estimate;
-  const waiting = v.isToday && e && (e.stage === 'booked' || e.stage === 'arrived' || e.stage === 'next');
+  const waiting = v.isToday && v.tracking && e && (e.stage === 'booked' || e.stage === 'arrived' || e.stage === 'next');
+  const notStarted = v.isToday && !v.tracking && e && e.stage !== 'done' && e.stage !== 'closed' && e.stage !== 'with_doctor';
   return html`<section class="queue-card" aria-live="polite" data-testid="queue-card">
     <div class="queue-head">
       <span class="queue-kicker">${icon.clock}${ctx.t('queue.kicker')}</span>
@@ -55,16 +57,24 @@ export function queueCard(ctx: Ctx, v: LiveVisit, o: { full?: boolean } = {}): S
     </div>
     ${headline(ctx, v)}
     ${waiting && e?.expectedAt
-      ? html`<p class="queue-sub">${ctx.t('queue.expectedAround', { time: fsi(formatTime(e.expectedAt, ctx.locale, tz)) })} · ${ctx.t('queue.bookedFor', { time: fsi(formatTime(v.startsAt, ctx.locale, tz)) })}</p>`
+      ? v.queue
+        ? html`<p class="queue-sub">${ctx.t(e.stage === 'booked' ? 'fcfs.ifYouArriveNow' : 'queue.expectedAround', { time: fsi(formatTime(e.expectedAt, ctx.locale, tz)) })} · ${ctx.t('fcfs.period', { period: periodText(ctx, v, tz) })}</p>`
+        : html`<p class="queue-sub">${ctx.t('queue.expectedAround', { time: fsi(formatTime(e.expectedAt, ctx.locale, tz)) })} · ${ctx.t('queue.bookedFor', { time: fsi(formatTime(v.startsAt, ctx.locale, tz)) })}</p>`
       : !v.isToday
         ? html`<p class="queue-sub">${formatDate(v.startsAt, ctx.locale, tz)} · ${fsi(formatTime(v.startsAt, ctx.locale, tz))}</p>`
-        : ''}
-    ${v.isToday && e && e.stage !== 'closed' && e.stage !== 'done' ? steps(ctx, e.stage) : ''}
+        : notStarted
+          ? html`<p class="queue-sub">${v.queue ? ctx.t('fcfs.period', { period: periodText(ctx, v, tz) }) : ctx.t('queue.bookedFor', { time: fsi(formatTime(v.startsAt, ctx.locale, tz)) })}</p>
+              <p class="small muted">${ctx.t('queue.notStartedHint')}</p>`
+          : ''}
+    ${v.isToday && !notStarted && e && e.stage !== 'closed' && e.stage !== 'done' ? steps(ctx, e.stage) : ''}
     ${waiting && e
       ? html`<ul class="queue-facts">
-          <li><strong>${iso(String(e.ahead))}</strong> ${ctx.t(e.ahead === 1 ? 'queue.aheadOne' : 'queue.ahead')}</li>
-          ${e.delayMinutes >= 10 ? html`<li class="queue-late">${ctx.t('queue.runningLate', { n: iso(String(e.delayMinutes)) })}</li>` : html`<li>${ctx.t('queue.onTime')}</li>`}
+          <li><strong>${iso(String(e.ahead))}</strong> ${ctx.t(v.queue && e.stage === 'booked' ? 'fcfs.waitingNow' : e.ahead === 1 ? 'queue.aheadOne' : 'queue.ahead')}</li>
+          ${v.queue
+            ? html`<li>${ctx.t('fcfs.byArrival')}</li>`
+            : e.delayMinutes >= 10 ? html`<li class="queue-late">${ctx.t('queue.runningLate', { n: iso(String(e.delayMinutes)) })}</li>` : html`<li>${ctx.t('queue.onTime')}</li>`}
           <li class="muted">${ctx.t(e.paceFromToday ? 'queue.basisToday' : 'queue.basisSlot', { n: iso(String(e.visitMinutes)) })}</li>
+          ${v.approximate ? html`<li class="muted" data-testid="queue-approx">${ctx.t('queue.approximate')}</li>` : ''}
         </ul>`
       : ''}
     ${o.full

@@ -150,3 +150,34 @@ test('time conversion answers are remembered without sharing Date objects, and s
   assert.equal(zonedToUtc('2026-07-01', '10:00', 'Africa/Cairo').toISOString(), '2026-07-01T07:00:00.000Z', 'summer: UTC+3');
   assert.equal(zonedToUtc('2026-12-01', '10:00', 'Africa/Cairo').toISOString(), '2026-12-01T08:00:00.000Z', 'winter: UTC+2');
 });
+
+test('first come, first served: one bookable period per working block, with places left; blocked or full periods are not offered', async () => {
+  const { computeSlots, periodKey } = await import('../../src/domain/availability.js');
+  const tz = 'Africa/Cairo';
+  const rules = [
+    { clinicId: 'q', weekday: 4, startTime: '10:00', endTime: '13:00', slotMinutes: 15, queueMax: 3 },
+    { clinicId: 'q', weekday: 4, startTime: '18:00', endTime: '22:00', slotMinutes: 15, queueMax: 3 },
+  ];
+  const now = new Date('2026-12-09T08:00:00Z'); // Wed 10:00 Cairo
+  const base = { rules, busy: [], fromDate: '2026-12-10', days: 1, tz, now, minLeadMinutes: 60 };
+  let slots = computeSlots(base);
+  assert.equal(slots.length, 2);
+  assert.equal(slots[0]!.startsAt.toISOString(), '2026-12-10T08:00:00.000Z');
+  assert.equal(slots[0]!.endsAt.toISOString(), '2026-12-10T11:00:00.000Z');
+  assert.deepEqual(slots[0]!.queue, { left: 3, max: 3 });
+
+  // Other bookings (busy) don't remove a period; its count does.
+  const counts = new Map([[periodKey('q', new Date('2026-12-10T08:00:00Z')), 3], [periodKey('q', new Date('2026-12-10T16:00:00Z')), 1]]);
+  slots = computeSlots({ ...base, busy: [{ start: new Date('2026-12-10T16:00:00Z'), end: new Date('2026-12-10T16:15:00Z') }], periodCounts: counts });
+  assert.equal(slots.length, 1);
+  assert.deepEqual(slots[0]!.queue, { left: 2, max: 3 });
+
+  // A day off (block) closes it.
+  slots = computeSlots({ ...base, blocks: [{ start: new Date('2026-12-09T22:00:00Z'), end: new Date('2026-12-10T22:00:00Z') }] });
+  assert.equal(slots.length, 0);
+
+  // Still bookable while the period runs (patients come any time in it), not once it ended.
+  const during = new Date('2026-12-10T10:30:00Z'); // 12:30, period ends 13:00
+  assert.equal(computeSlots({ ...base, now: during, minLeadMinutes: 0 }).filter((s) => s.time === '10:00').length, 1);
+  assert.equal(computeSlots({ ...base, now: new Date('2026-12-10T11:05:00Z'), minLeadMinutes: 0 }).filter((s) => s.time === '10:00').length, 0);
+});

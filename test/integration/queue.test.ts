@@ -95,3 +95,28 @@ test('a visit on another day says tracking starts on the day', async () => {
   assert.match(page.body, /Live tracking starts on the day of your visit/);
   assert.doesNotMatch(page.body, /data-autorefresh/);
 });
+
+test('no wait estimate until the clinic marks someone today; profile-only doctors get an "approximate" note', async () => {
+  const d = await createApprovedDoctor(h.db);
+  const [p1, me] = await Promise.all([createPatient(h.db), createPatient(h.db)]);
+  const t = anchor();
+  const a1 = await visit(d, p1.id, new Date(t.getTime() - 20 * MIN));
+  const mine = await visit(d, me.id, new Date(t.getTime() + 40 * MIN));
+  const pc = new Client(h.baseUrl);
+  await login(pc, me.phone, me.password);
+
+  let page = await pc.get(`/en/appointments/${mine}/wait`);
+  assert.match(page.body, /data-testid="queue-not-started"/);
+  assert.doesNotMatch(page.body, /patients? ahead of you/);
+  assert.doesNotMatch(page.body, /running about/);
+
+  // The clinic checks the first patient in: the estimate appears.
+  await h.db.query(`update appointments set status = 'arrived', arrived_at = now() where id = $1`, [a1]);
+  page = await pc.get(`/en/appointments/${mine}/wait`);
+  assert.doesNotMatch(page.body, /queue-not-started/);
+  assert.match(page.body, /patient ahead of you/);
+  assert.doesNotMatch(page.body, /queue-approx/);
+
+  await h.db.query(`update doctors set plan = 'profile' where user_id = $1`, [d.id]);
+  assert.match((await pc.get(`/en/appointments/${mine}/wait`)).body, /data-testid="queue-approx"/);
+});

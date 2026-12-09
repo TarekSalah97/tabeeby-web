@@ -16,6 +16,9 @@ export interface QueueVisit {
   status: AppointmentStatus;
   consultStartedAt: Date | null;
   completedAt: Date | null;
+  /** First come, first served: booked for a period (startsAt is its start); seen by arrival order. */
+  queue?: boolean;
+  arrivedAt?: Date | null;
 }
 
 export type QueueStage = 'booked' | 'arrived' | 'next' | 'with_doctor' | 'done' | 'closed';
@@ -47,10 +50,11 @@ const MIN_REMAINING = 3;
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const roundUpTo5 = (n: number) => Math.max(0, Math.ceil(n / 5) * 5);
 
-export function estimateQueue(visits: QueueVisit[], mineId: string, now: Date): QueueEstimate | null {
+export function estimateQueue(visits: QueueVisit[], mineId: string, now: Date, opts: { visitMinutes?: number } = {}): QueueEstimate | null {
   const mine = visits.find((v) => v.id === mineId);
   if (!mine) return null;
-  const slotMinutes = clamp((mine.endsAt.getTime() - mine.startsAt.getTime()) / MINUTE, MIN_VISIT, MAX_VISIT);
+  // A period booking spans the whole period: the clinic's usual visit length is the guide instead.
+  const slotMinutes = clamp(mine.queue ? opts.visitMinutes ?? 15 : (mine.endsAt.getTime() - mine.startsAt.getTime()) / MINUTE, MIN_VISIT, MAX_VISIT);
 
   // Pace: average length of today's finished consultations, once there are enough of them.
   const durations = visits
@@ -64,6 +68,8 @@ export function estimateQueue(visits: QueueVisit[], mineId: string, now: Date): 
   if (mine.status === 'completed') return { ...base, stage: 'done', ahead: 0, waitMin: null, waitMax: null, expectedAt: null, delayMinutes: 0 };
   if (mine.status === 'cancelled' || mine.status === 'no_show') return { ...base, stage: 'closed', ahead: 0, waitMin: null, waitMax: null, expectedAt: null, delayMinutes: 0 };
   if (mine.status === 'in_consultation') return { ...base, stage: 'with_doctor', ahead: 0, waitMin: 0, waitMax: 0, expectedAt: now, delayMinutes: 0 };
+
+  if (mine.queue) return estimateByArrival(visits, mine, now, { visitMinutes, paceFromToday });
 
   // Everyone still to be seen before me, in booked order (the order clinics in Egypt work by).
   const before = visits
@@ -94,4 +100,29 @@ export function estimateQueue(visits: QueueVisit[], mineId: string, now: Date): 
   const ahead = before.length;
   const stage: QueueStage = ahead === 0 ? 'next' : mine.status === 'arrived' ? 'arrived' : 'booked';
   return { ...base, stage, ahead, waitMin, waitMax: waitMin + roundUpTo5(spread), expectedAt: new Date(expected), delayMinutes };
+}
+
+/**
+ * First come, first served: whoever is inside now and whoever arrived before me in the same
+ * period. Not arrived yet: everyone already waiting, i.e. the wait if I arrived now.
+ */
+function estimateByArrival(visits: QueueVisit[], mine: QueueVisit, now: Date, base: { visitMinutes: number; paceFromToday: boolean }): QueueEstimate {
+  const { visitMinutes } = base;
+  const samePeriod = visits.filter((v) => v.id !== mine.id && v.queue && v.startsAt.getTime() === mine.startsAt.getTime());
+  const mineArrived = mine.status === 'arrived' && mine.arrivedAt ? mine.arrivedAt.getTime() : Infinity;
+  const inside = samePeriod.find((v) => v.status === 'in_consultation') ?? null;
+  const waitingBefore = samePeriod.filter((v) => v.status === 'arrived' && (v.arrivedAt?.getTime() ?? 0) < mineArrived);
+  let remainingInside = 0;
+  if (inside) {
+    const elapsed = inside.consultStartedAt ? (now.getTime() - inside.consultStartedAt.getTime()) / MINUTE : 0;
+    remainingInside = Math.max(visitMinutes - elapsed, MIN_REMAINING);
+  }
+  const doctorFreeAt = Math.max(now.getTime(), mine.startsAt.getTime()) + remainingInside * MINUTE;
+  const expected = doctorFreeAt + waitingBefore.length * visitMinutes * MINUTE;
+  const wait = (expected - now.getTime()) / MINUTE;
+  const spread = Math.max(5, Math.round(wait * 0.2));
+  const waitMin = roundUpTo5(wait);
+  const ahead = waitingBefore.length + (inside ? 1 : 0);
+  const stage: QueueStage = mine.status !== 'arrived' ? 'booked' : ahead === 0 ? 'next' : 'arrived';
+  return { ...base, stage, ahead, waitMin, waitMax: waitMin + roundUpTo5(spread), expectedAt: new Date(expected), delayMinutes: 0 };
 }

@@ -62,3 +62,35 @@ test('one finished visit is not enough evidence: the slot length is used', () =>
   assert.equal(e.paceFromToday, false);
   assert.equal(e.visitMinutes, 20);
 });
+
+test('first come, first served: seen by arrival; not here yet = the wait if you arrive now', () => {
+  const p = (id: string, status: AppointmentStatus, arrived: string | null, extra: Partial<QueueVisit> = {}): QueueVisit => ({
+    id, startsAt: T('16:00'), endsAt: T('20:00'), status, consultStartedAt: null, completedAt: null, queue: true, arrivedAt: arrived ? T(arrived) : null, ...extra,
+  });
+  const visits = [
+    p('inside', 'in_consultation', '16:01', { consultStartedAt: T('16:30') }),
+    p('first', 'arrived', '16:05'),
+    p('me', 'arrived', '16:20'),
+    p('late', 'arrived', '16:40'), // arrived after me: not ahead
+    p('home', 'confirmed', null), // not here: not ahead of anyone
+  ];
+  const me = estimateQueue(visits, 'me', T('16:40'), { visitMinutes: 15 })!;
+  assert.equal(me.stage, 'arrived');
+  assert.equal(me.ahead, 2);
+  assert.equal(me.visitMinutes, 15, 'the clinic’s usual length, not the 4-hour period');
+  // Inside 10 of 15 min → 5 left, then "first" 15 → 20 min.
+  assert.equal(me.waitMin, 20);
+  assert.equal(me.delayMinutes, 0);
+
+  const home = estimateQueue(visits, 'home', T('16:40'), { visitMinutes: 15 })!;
+  assert.equal(home.stage, 'booked');
+  assert.equal(home.ahead, 4, 'everyone inside or waiting now');
+
+  const late = estimateQueue(visits, 'late', T('16:40'), { visitMinutes: 15 })!;
+  assert.equal(late.ahead, 3);
+
+  // Before the period opens: not earlier than its start.
+  const early = estimateQueue([p('me', 'confirmed', null)], 'me', T('15:00'), { visitMinutes: 15 })!;
+  assert.equal(early.waitMin, 60);
+  assert.equal(early.ahead, 0);
+});

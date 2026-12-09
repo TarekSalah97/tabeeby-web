@@ -62,3 +62,41 @@ export async function upcomingWeekCount(db: Queryable, doctorId: string): Promis
   );
   return rows[0]?.n ?? 0;
 }
+
+export interface UpcomingBooking {
+  id: string;
+  starts_at: Date;
+  ends_at: Date;
+  status: AppointmentStatus;
+  visit_type: 'new' | 'follow_up' | 'service';
+  service_name: string | null;
+  service_name_ar: string | null;
+  reason: string | null;
+  patient_name: string;
+  patient_phone: string;
+  clinic_name: string;
+  booked_by: 'patient' | 'doctor';
+}
+
+/** How far ahead the bookings list looks. */
+export const UPCOMING_DAYS = 30;
+
+/**
+ * The doctor's bookings from today (local) for the next weeks, cancelled ones included so a
+ * cancellation the doctor was told about is visible. Read-only list for profile-only doctors.
+ */
+export async function upcomingBookings(db: Queryable, doctorId: string, today: string, tz: string): Promise<UpcomingBooking[]> {
+  const from = zonedToUtc(today, '00:00', tz);
+  const to = zonedToUtc(addDays(today, UPCOMING_DAYS), '00:00', tz);
+  return (
+    await db.query<UpcomingBooking>(
+      `select a.id, a.starts_at, a.ends_at, a.status, a.visit_type, a.service_name, a.service_name_ar, a.reason, a.booked_by,
+              coalesce(p.full_name, a.walk_in_name) as patient_name, coalesce(p.phone_e164, a.walk_in_phone) as patient_phone, c.name as clinic_name
+         from appointments a left join users p on p.id = a.patient_id join clinics c on c.id = a.clinic_id
+        where a.doctor_id = $1 and a.starts_at >= $2 and a.starts_at < $3 and a.status in ('confirmed', 'arrived', 'in_consultation', 'cancelled')
+        order by a.starts_at, a.created_at
+        limit 500`,
+      [doctorId, from, to],
+    )
+  ).rows;
+}

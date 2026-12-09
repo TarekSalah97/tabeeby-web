@@ -27,7 +27,7 @@ import type { ClinicForBooking, FollowUpSource } from '../../services/clinicBook
 import type { Slot } from '../../domain/availability.js';
 import { planChoices } from './forDoctors.js';
 
-export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan' | 'quick' | 'rxforms' | 'notify';
+export type Section = 'today' | 'results' | 'messages' | 'income' | 'insights' | 'patients' | 'clinics' | 'hours' | 'profile' | 'team' | 'book' | 'plan' | 'quick' | 'rxforms' | 'notify' | 'bookings';
 
 /** The day row shows a few days before the chosen one and the rest after it (two weeks in all). */
 export const DAY_STRIP_BEFORE = 3;
@@ -66,7 +66,7 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
   const quickItem = { key: 'quick' as const, path: '/dashboard/quick', label: 'quick.nav' as const };
   const notifyItem = { key: 'notify' as const, path: '/dashboard/notifications', label: 'alert.nav' as const };
   const items: { key: Section; path: string; label: MessageKey }[] = profileOnly
-    ? [quickItem, { key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' }, notifyItem]
+    ? [{ key: 'bookings', path: '/dashboard/bookings', label: 'upc.nav' }, quickItem, { key: 'profile', path: '/dashboard/profile', label: 'dash.nav.profile' }, notifyItem]
     : staff
     ? [
         // A secretary sees only what they may use.
@@ -124,7 +124,7 @@ export function shell(ctx: Ctx, doctor: OwnDoctor, section: Section, content: Sa
           )}</nav>`
         : ''}
       ${notice ? alert(notice.kind, ctx.t(notice.key)) : ''}
-      ${section === 'today' || section === 'quick' || (profileOnly && section === 'profile')
+      ${section === 'today' || section === 'quick' || section === 'bookings' || (profileOnly && section === 'profile')
         ? html`<div class="push-nudge" data-push-nudge hidden>
             <p>${icon.bell}<span>${ctx.t('alert.nudge')}</span></p>
             <div class="row-wrap">

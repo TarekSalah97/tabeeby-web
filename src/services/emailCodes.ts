@@ -7,7 +7,7 @@ import type { MessageKey } from '../i18n/index.js';
 export const EMAIL_CODE_TTL_MINUTES = 15;
 export const EMAIL_CODE_MAX_ATTEMPTS = 5;
 
-export type EmailCodePurpose = 'guest_booking' | 'login';
+export type EmailCodePurpose = 'guest_booking' | 'login' | 'change_email';
 
 const hashCode = (id: string, code: string) => sha256(`email:${id}:${code}`);
 

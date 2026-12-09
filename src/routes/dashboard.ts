@@ -16,7 +16,8 @@ import {
   getOwnDoctor, listOwnClinics, saveClinic, listOwnRules, addRules, deleteRule, listOwnBlocks, addBlock, deleteBlock,
   listPositions, addPosition, deletePosition, updateProfile, getOwnSelections, toRanges, type ClinicInput, type DayHours, type RuleProblem, setShowIncome, setInstapayAddress, setDoctorPhoto, removeDoctorPhoto, setDoctorPlan,
 } from '../services/doctors.js';
-import { doctorDay, upcomingWeekCount, bookingCountsByDay } from '../services/dashboard.js';
+import { doctorDay, upcomingWeekCount, bookingCountsByDay, upcomingBookings } from '../services/dashboard.js';
+import { bookingsPage } from '../views/pages/bookings.js';
 import { changeStatus } from '../services/booking.js';
 import { ratingsFor } from '../services/reviews.js';
 import { todayPage, clinicsPage, hoursPage, profileEditPage, clinicBookPage, planPage, DAY_STRIP_BEFORE, DAY_STRIP_DAYS, type HoursFormValues, type ClinicBookView } from '../views/pages/dashboard.js';
@@ -39,7 +40,7 @@ import type { AppointmentStatus } from '../domain/appointmentStatus.js';
 import { formValue, noticeFrom, errorFrom, uuidParam, startSession, homeFor } from './helpers.js';
 import { setPaperHistory } from '../services/historyPhotos.js';
 import { notificationsPage } from '../views/pages/notifications.js';
-import { notificationSettings, setDailyEmail } from '../services/doctorAlerts.js';
+import { notificationSettings, setDailyEmail, requestEmailChange, pendingEmailChange, confirmEmailChange } from '../services/doctorAlerts.js';
 import { saveSubscription, removeSubscription, countSubscriptions, pushToUser } from '../services/medReminders.js';
 import { translator } from '../i18n/index.js';
 import { vapidKeys } from '../services/webPush.js';
@@ -81,7 +82,7 @@ export function requireDoctor(ctx: Ctx, area: DoctorArea = 'doctor'): SessionUse
 }
 
 /** Dashboard pages a profile-only doctor keeps: the profile (clinics, hours, secretary, plan) and Tabeeby visits. */
-const PROFILE_PLAN_PATHS = ['/dashboard/profile', '/dashboard/clinics', '/dashboard/services/', '/dashboard/hours', '/dashboard/day-off', '/dashboard/photo', '/dashboard/team', '/dashboard/plan', '/dashboard/quick', '/dashboard/rx-forms', '/dashboard/notifications'];
+const PROFILE_PLAN_PATHS = ['/dashboard/profile', '/dashboard/clinics', '/dashboard/services/', '/dashboard/hours', '/dashboard/day-off', '/dashboard/photo', '/dashboard/team', '/dashboard/plan', '/dashboard/quick', '/dashboard/rx-forms', '/dashboard/notifications', '/dashboard/bookings'];
 export function profilePlanAllows(path: string): boolean {
   return PROFILE_PLAN_PATHS.some((p) => path === p || path.startsWith(p.endsWith('/') ? p : `${p}/`));
 }
@@ -592,6 +593,15 @@ export function dashboardRoutes(r: Router): void {
   });
 
   // ---- Plan: profile only, or profile + clinic management
+  // ---- upcoming bookings (read-only; the profile-only doctor's view of who booked)
+  r.get('/dashboard/bookings', async (ctx) => {
+    const user = requireDoctor(ctx, 'schedule');
+    if (!user) return;
+    const tz = userTz(ctx);
+    const [doctor, list] = await Promise.all([getOwnDoctor(ctx.deps.db, user.id), upcomingBookings(ctx.deps.db, user.id, todayIn(tz, ctx.deps.now()), tz)]);
+    sendHtml(ctx, 200, bookingsPage(ctx, doctor, list, ok(ctx)));
+  });
+
   // ---- booking notifications (the doctor and each secretary, on their own devices)
   /** Whose devices: a secretary's own account, not the doctor's. */
   const selfId = (u: SessionUser) => u.actingAssistantId ?? u.id;
@@ -603,9 +613,14 @@ export function dashboardRoutes(r: Router): void {
     const [doctor, phones, keys, settings] = await Promise.all([
       getOwnDoctor(db, user.id), countSubscriptions(db, selfId(user)), vapidKeys(db), notificationSettings(db, user.id),
     ]);
+    const codeId = ctx.query.get('code') ?? '';
+    const pendingAddress = !user.actingAssistantId && isUuid(codeId) ? await pendingEmailChange(db, user.id, codeId) : null;
     sendHtml(ctx, 200, notificationsPage(ctx, doctor, {
       phones, vapidKey: keys.publicKey, notice: ok(ctx),
-      email: user.actingAssistantId ? undefined : { on: settings.dailyEmail, address: settings.email, available: emailEnabled(ctx.deps.cfg) },
+      email: user.actingAssistantId ? undefined : {
+        on: settings.dailyEmail, address: settings.email, confirmed: settings.emailConfirmed, available: emailEnabled(ctx.deps.cfg),
+        pending: pendingAddress ? { codeId, address: pendingAddress } : null,
+      },
     }));
   });
 
@@ -631,6 +646,22 @@ export function dashboardRoutes(r: Router): void {
       ? await pushToUser(ctx.deps.db, ctx.deps.push, selfId(user), { title: t('alert.push.testTitle'), body: t('alert.push.testBody'), url: href(ctx, '/dashboard/notifications'), tag: 'test' }, 300)
       : 0;
     redirect(ctx, href(ctx, '/dashboard/notifications', n ? { ok: 'alertTestSent' } : { error: 'med.err.testFailed' }));
+  });
+
+  r.post('/dashboard/notifications/email-change', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    const res = await requestEmailChange(ctx.deps, user.id, formValue(ctx, 'email'), ctx.locale, ctx.ip);
+    redirect(ctx, `${href(ctx, '/dashboard/notifications', 'codeId' in res ? { code: res.codeId } : { error: res.error })}#email`);
+  });
+
+  r.post('/dashboard/notifications/email-confirm', async (ctx) => {
+    const user = requireDoctor(ctx);
+    if (!user) return;
+    const codeId = formValue(ctx, 'codeId');
+    if (!isUuid(codeId)) throw notFound();
+    const problem = await confirmEmailChange(ctx.deps, user.id, codeId, formValue(ctx, 'code'), ctx.ip);
+    redirect(ctx, `${href(ctx, '/dashboard/notifications', problem ? { code: codeId, error: problem } : { ok: 'emailConfirmed' })}#email`);
   });
 
   r.post('/dashboard/notifications/email', async (ctx) => {

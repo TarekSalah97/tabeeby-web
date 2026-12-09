@@ -94,6 +94,7 @@ const NOTICES: Record<string, MessageKey> = {
   resultsReleased: 'hr.done.released',
   alertSaved: 'alert.saved',
   alertTestSent: 'alert.testSent',
+  emailConfirmed: 'alert.email.saved',
 };
 
 export function noticeFrom(ctx: Ctx): MessageKey | undefined {

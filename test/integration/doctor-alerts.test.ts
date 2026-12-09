@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { startHarness, Client, createApprovedDoctor, createPatient, login, firstSlotStart, testPhone, type Harness } from '../helpers.js';
+import { startHarness, Client, createApprovedDoctor, createPatient, login, firstSlotStart, testPhone, lastEmailCode, type Harness } from '../helpers.js';
 import { deliverDoctorAlerts, queueDailyEmails } from '../../src/services/doctorAlerts.js';
 import { deliverPending } from '../../src/services/outbox.js';
 import { clearVapidCache } from '../../src/services/webPush.js';
@@ -96,7 +96,7 @@ test('doctor and secretary get a phone notification for each online booking and 
   assert.equal(await deliverDoctorAlerts(h.deps), 2);
   assert.equal(h.push.sent[0]!.payload.title, 'Booking cancelled by the patient');
 
-  // Profile-only doctor: their notification opens the Tabeeby visits page; secretary still gets the schedule.
+  // Profile-only doctor: their notification opens the bookings list; secretary still gets the schedule.
   await h.db.query(`update doctors set plan = 'profile' where user_id = $1`, [d.id]);
   const slot2 = await firstSlotStart(pc, d.slug, 30);
   await pc.get(`/en/book?doctor=${d.slug}&clinic=${slot2.clinic}&start=${encodeURIComponent(slot2.start)}`);
@@ -104,9 +104,20 @@ test('doctor and secretary get a phone notification for each online booking and 
   h.push.sent = [];
   await deliverDoctorAlerts(h.deps);
   const urls = new Map(h.push.sent.map((m) => [m.endpoint, m.payload.url]));
-  assert.equal(urls.get(phone.endpoint), '/en/dashboard/quick');
+  assert.equal(urls.get(phone.endpoint), '/en/dashboard/bookings');
   assert.match(urls.get(sPhone.endpoint)!, /^\/en\/dashboard\?date=/);
   assert.equal((await dc.get('/en/dashboard/notifications')).status, 200, 'open on the profile-only plan');
+
+  // The profile-only doctor sees who booked (the cancelled one too, marked), with a number to call.
+  const list = await dc.get('/en/dashboard/bookings');
+  assert.equal(list.status, 200);
+  assert.equal((list.body.match(/data-testid="upc-item"/g) ?? []).length, 2);
+  assert.match(list.body, /Yasmin Farouk/);
+  assert.match(list.body, /is-cancelled/);
+  assert.match(list.body, new RegExp(`href="tel:\\${p.phone}"`));
+  assert.match(list.body, /href="\/en\/dashboard\/bookings" aria-current="page"/, 'in the menu');
+  assert.equal((await sc.get('/en/dashboard/bookings')).status, 200, 'the secretary may open it too');
+  assert.doesNotMatch((await new Client(h.baseUrl).get('/en/dashboard/bookings')).body, /Yasmin/);
 
   // Nobody with notifications off gets anything queued.
   const quiet = await createApprovedDoctor(h.db);
@@ -182,4 +193,43 @@ test('morning email: once a day, from 7am local time, only on days with visits, 
   } finally {
     h.deps.now = realNow;
   }
+});
+
+test('a doctor adds or changes the email only with a code sent to the new address', async () => {
+  const d = await createApprovedDoctor(h.db, { name: 'Dr. New Mail' });
+  const dc = new Client(h.baseUrl);
+  await login(dc, d.phone, d.password);
+  assert.match((await dc.get('/en/dashboard/notifications')).body, /Add your email/);
+
+  const addr = `new-${crypto.randomBytes(3).toString('hex')}@example.com`;
+  assert.match((await dc.post('/en/dashboard/notifications/email-change', { email: 'not-an-email' })).location!, /error=guest.emailInvalid/);
+  const sent = await dc.post('/en/dashboard/notifications/email-change', { email: addr });
+  const codeId = /code=([0-9a-f-]{36})/.exec(sent.location!)![1]!;
+  assert.equal((await h.db.query<{ email: string | null }>('select email from users where id = $1', [d.id])).rows[0]!.email, null, 'nothing saved yet');
+  assert.match((await dc.get(`/en/dashboard/notifications?code=${codeId}`)).body, /data-testid="email-code"/);
+
+  // Another doctor can't use this code.
+  const other = await createApprovedDoctor(h.db);
+  const oc = new Client(h.baseUrl);
+  await login(oc, other.phone, other.password);
+  const code = await lastEmailCode(h, addr);
+  assert.doesNotMatch((await oc.get(`/en/dashboard/notifications?code=${codeId}`)).body, /data-testid="email-code"/);
+  assert.match((await oc.post('/en/dashboard/notifications/email-confirm', { codeId, code })).location!, /error=emailCode.expired/);
+
+  // A wrong code doesn't save it; the right one does, as confirmed.
+  assert.match((await dc.post('/en/dashboard/notifications/email-confirm', { codeId, code: code === '000000' ? '111111' : '000000' })).location!, /error=emailCode.invalid/);
+  assert.match((await dc.post('/en/dashboard/notifications/email-confirm', { codeId, code })).location!, /ok=emailConfirmed/);
+  const row = (await h.db.query<{ email: string; confirmed: boolean }>('select email, email_verified_at is not null as confirmed from users where id = $1', [d.id])).rows[0]!;
+  assert.deepEqual(row, { email: addr, confirmed: true });
+  assert.match((await dc.get('/en/dashboard/notifications')).body, /Confirmed/);
+  // Used once.
+  assert.match((await dc.post('/en/dashboard/notifications/email-confirm', { codeId, code })).location!, /error=emailCode.expired/);
+
+  // Someone else's address can't be taken.
+  assert.match((await oc.post('/en/dashboard/notifications/email-change', { email: addr })).location!, /error=alert.email.taken/);
+  // Secretaries can't change the doctor's email.
+  const s = await addSecretary(d.id);
+  const sc = new Client(h.baseUrl);
+  await login(sc, s.phone, s.password);
+  assert.equal((await sc.post('/en/dashboard/notifications/email-change', { email: 'x@example.com' })).status, 403);
 });

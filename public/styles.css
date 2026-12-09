@@ -1243,3 +1243,9 @@ tr[hidden] { display: none !important; }
 .push-nudge[hidden] { display: none; }
 .push-nudge p { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .push-nudge svg { flex: none; width: 20px; height: 20px; }
+
+/* Upcoming bookings (profile-only doctors) */
+.upc-date { font-size: 1.05rem; margin: 8px 0 0; }
+.upc-time { font-size: 1.1rem; }
+.upc-item.is-cancelled { opacity: .65; }
+.upc-item.is-cancelled strong[dir] { text-decoration: line-through; }

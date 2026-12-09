@@ -6,13 +6,20 @@ import { translator, formatDateTime, formatDate, formatTime, formatNumber, type 
 import { enqueueEmail } from './outbox.js';
 import { pushToUser } from './medReminders.js';
 import { log, errorFields } from '../log.js';
+import { emailEnabled } from '../config.js';
+import { audit } from './audit.js';
+import { hitRateLimit, LIMITS } from '../auth/rateLimit.js';
+import { tooManyRequests } from '../http/errors.js';
+import { isUniqueViolation } from '../db/db.js';
+import { createEmailCode, consumeEmailCode, newCode, normalizeEmail, pendingEmailCode, EMAIL_CODE_TTL_MINUTES } from './emailCodes.js';
+import type { MessageKey } from '../i18n/index.js';
 
 /**
  * Tells a doctor's practice about bookings made on Tabeeby:
  *   - a phone notification to the doctor and each secretary on their team, for every online
  *     booking and every patient cancellation (queued with the booking, sent by the worker);
  *   - a morning email to the doctor with the number of visits that day, per clinic.
- * The email holds no patient names: the address was typed at sign-up and is not confirmed.
+ * The email holds no patient names: the sign-up address may never have been confirmed.
  */
 
 export type AlertKind = 'booked' | 'cancelled';
@@ -46,9 +53,9 @@ export async function queueDoctorAlert(tx: Queryable, kind: AlertKind, appointme
   for (const r of rows) {
     const t = translator(r.locale);
     const prefix = r.locale === 'en' ? '/en' : '';
-    // A profile-only doctor has no schedule page; their secretary does.
+    // A profile-only doctor has the bookings list instead of the schedule; their secretary has the schedule.
     const day = r.starts_at.toLocaleDateString('en-CA', { timeZone: tzOf(r.country) });
-    const url = r.is_doctor && r.plan === 'profile' ? `${prefix}/dashboard/quick` : `${prefix}/dashboard?date=${day}`;
+    const url = r.is_doctor && r.plan === 'profile' ? `${prefix}/dashboard/bookings` : `${prefix}/dashboard?date=${day}`;
     const payload = {
       title: t(kind === 'booked' ? 'alert.push.bookedTitle' : 'alert.push.cancelledTitle'),
       body: t('alert.push.body', { patient: r.patient ?? '—', when: formatDateTime(r.starts_at, r.locale, tzOf(r.country)), clinic: r.clinic }),
@@ -136,7 +143,7 @@ export async function queueDailyEmails(deps: Deps): Promise<number> {
             n: formatNumber(total, d.locale),
             date: formatDate(d.first_at, d.locale, tz),
             lines: lines.join('\n'),
-            link: `${deps.cfg.PUBLIC_ORIGIN}${prefix}${d.plan === 'profile' ? '/dashboard/quick' : '/dashboard'}`,
+            link: `${deps.cfg.PUBLIC_ORIGIN}${prefix}${d.plan === 'profile' ? '/dashboard/bookings' : '/dashboard'}`,
             settings: `${deps.cfg.PUBLIC_ORIGIN}${prefix}/dashboard/notifications`,
           }),
         );
@@ -151,10 +158,59 @@ export async function setDailyEmail(db: Queryable, doctorId: string, on: boolean
   await db.query('update doctors set daily_email = $2 where user_id = $1', [doctorId, on]);
 }
 
-export async function notificationSettings(db: Queryable, doctorId: string): Promise<{ dailyEmail: boolean; email: string | null }> {
-  const { rows } = await db.query<{ daily_email: boolean; email: string | null }>(
-    'select d.daily_email, u.email from doctors d join users u on u.id = d.user_id where d.user_id = $1',
+export async function notificationSettings(db: Queryable, doctorId: string): Promise<{ dailyEmail: boolean; email: string | null; emailConfirmed: boolean }> {
+  const { rows } = await db.query<{ daily_email: boolean; email: string | null; confirmed: boolean }>(
+    'select d.daily_email, u.email, u.email_verified_at is not null as confirmed from doctors d join users u on u.id = d.user_id where d.user_id = $1',
     [doctorId],
   );
-  return { dailyEmail: rows[0]?.daily_email ?? true, email: rows[0]?.email ?? null };
+  return { dailyEmail: rows[0]?.daily_email ?? true, email: rows[0]?.email ?? null, emailConfirmed: !!rows[0]?.confirmed };
+}
+
+// ---------------------------------------------------------------- the doctor's email address
+
+/**
+ * Step 1 of adding or changing the doctor's email: a code goes to the new address. Nothing
+ * changes until the code comes back (a mistyped address must never receive password resets).
+ */
+export async function requestEmailChange(deps: Deps, doctorId: string, raw: string, locale: Locale, ip: string): Promise<{ codeId: string } | { error: MessageKey }> {
+  if (!emailEnabled(deps.cfg)) return { error: 'alert.email.unavailable' };
+  const email = normalizeEmail(raw);
+  if (!email) return { error: 'guest.emailInvalid' };
+  if (!(await hitRateLimit(deps.db, `email-change:${doctorId}`, 5, 60 * 60))) throw tooManyRequests();
+  if (!(await hitRateLimit(deps.db, `guest:email:${email}`, LIMITS.emailCodePerAddress.limit, LIMITS.emailCodePerAddress.window))) throw tooManyRequests();
+  const taken = await deps.db.query('select 1 from users where email = $1 and id <> $2', [email, doctorId]);
+  if (taken.rows.length) return { error: 'alert.email.taken' };
+  const code = newCode();
+  const t = translator(locale);
+  const codeId = await deps.db.transaction(async (tx) => {
+    const id = await createEmailCode(tx, email, 'change_email', code, { userId: doctorId });
+    await enqueueEmail(tx, email, t('email.codeSubject', { code }), t('alert.email.codeBody', { code, minutes: EMAIL_CODE_TTL_MINUTES }));
+    await audit(tx, { actorId: doctorId, action: 'user.email_change_requested', entityType: 'user', entityId: doctorId, ip });
+    return id;
+  });
+  return { codeId };
+}
+
+/** The address waiting for its code, for this doctor only. */
+export async function pendingEmailChange(db: Queryable, doctorId: string, codeId: string): Promise<string | null> {
+  const row = await pendingEmailCode(db, codeId, 'change_email');
+  return row && row.payload['userId'] === doctorId ? row.email : null;
+}
+
+/** Step 2: the right code saves the address as confirmed. */
+export async function confirmEmailChange(deps: Deps, doctorId: string, codeId: string, code: string, ip: string): Promise<MessageKey | null> {
+  try {
+    return await deps.db.transaction(async (tx) => {
+      const pending = await tx.query<{ payload: Record<string, unknown> }>(`select payload from email_codes where id = $1 and purpose = 'change_email'`, [codeId]);
+      if (pending.rows[0]?.payload['userId'] !== doctorId) return 'emailCode.expired';
+      const checked = await consumeEmailCode(tx, codeId, 'change_email', code);
+      if (!checked.ok) return checked.error;
+      await tx.query('update users set email = $2, email_verified_at = now(), updated_at = now() where id = $1', [doctorId, checked.row.email]);
+      await audit(tx, { actorId: doctorId, action: 'user.email_changed', entityType: 'user', entityId: doctorId, ip });
+      return null;
+    });
+  } catch (e) {
+    if (isUniqueViolation(e, 'users_email_key')) return 'alert.email.taken';
+    throw e;
+  }
 }

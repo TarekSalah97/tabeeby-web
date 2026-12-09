@@ -11,7 +11,15 @@ export interface NotificationsView {
   phones: number;
   vapidKey: string;
   /** Doctor only: the morning email. Secretaries don't see it. */
-  email?: { on: boolean; address: string | null; available: boolean };
+  email?: {
+    on: boolean;
+    address: string | null;
+    confirmed: boolean;
+    /** Email sending is set up on the site (needed to confirm a new address and to send the morning email). */
+    available: boolean;
+    /** A new address waiting for its code. */
+    pending: { codeId: string; address: string } | null;
+  };
   notice?: { kind: 'success' | 'error'; key: MessageKey };
 }
 
@@ -43,19 +51,43 @@ export function notificationsPage(ctx: Ctx, doctor: OwnDoctor, v: NotificationsV
       <details class="small"><summary>${ctx.t('med.phone.iphoneTitle')}</summary><p>${ctx.t('alert.phone.iphone')}</p></details>
       <p class="hint">${ctx.t('alert.phone.team')}</p>
     </section>
-    ${v.email
-      ? html`<section class="panel stack" data-testid="alert-email">
-          <h2>${ctx.t('alert.email.title')}</h2>
-          <p class="small">${ctx.t('alert.email.what')}</p>
-          ${!v.email.address
-            ? html`<p class="small muted">${ctx.t('alert.email.noAddress')}</p>`
-            : html`<p class="small">${ctx.t('alert.email.to')} <bdi dir="ltr">${v.email.address}</bdi></p>
-                ${v.email.available ? '' : html`<p class="small muted">${ctx.t('alert.email.unavailable')}</p>`}
-                <form method="post" action="${href(ctx, '/dashboard/notifications/email')}" class="stack-sm">${csrfField(ctx)}
-                  <label class="check"><input type="checkbox" name="dailyEmail" value="yes"${attrIf(v.email.on, 'checked')}> <span>${ctx.t('alert.email.toggle')}</span></label>
-                  <div><button class="btn btn-ghost btn-sm" type="submit">${ctx.t('common.save')}</button></div>
-                </form>`}
-        </section>`
-      : ''}`;
+    ${v.email ? emailPanel(ctx, v.email) : ''}`;
   return shell(ctx, doctor, 'notify', content, v.notice);
+}
+
+function emailPanel(ctx: Ctx, e: NonNullable<NotificationsView['email']>) {
+  const changeForm = (label: MessageKey, open: boolean) => html`<details class="stack-sm"${attrIf(open, 'open')}>
+      <summary>${ctx.t(label)}</summary>
+      <form method="post" action="${href(ctx, '/dashboard/notifications/email-change')}" class="stack-sm">${csrfField(ctx)}
+        <label class="field"><span>${ctx.t('alert.email.newLabel')}</span>
+          <input type="email" name="email" dir="ltr" autocomplete="email" inputmode="email" required maxlength="254"></label>
+        <p class="hint">${ctx.t('alert.email.codeHint')}</p>
+        <div><button class="btn btn-primary btn-sm" type="submit">${ctx.t('alert.email.sendCode')}</button></div>
+      </form>
+    </details>`;
+  return html`<section class="panel stack" id="email" data-testid="alert-email">
+    <h2>${ctx.t('alert.email.title')}</h2>
+    <p class="small">${ctx.t('alert.email.what')}</p>
+    ${!e.available ? html`<p class="small muted">${ctx.t('alert.email.unavailable')}</p>` : ''}
+    ${e.pending
+      ? html`<form method="post" action="${href(ctx, '/dashboard/notifications/email-confirm')}" class="stack-sm code-box" data-testid="email-code">${csrfField(ctx)}
+          <input type="hidden" name="codeId" value="${e.pending.codeId}">
+          <p class="small">${ctx.t('alert.email.codeSent')} <bdi dir="ltr">${e.pending.address}</bdi></p>
+          <label class="field"><span>${ctx.t('alert.email.codeLabel')}</span>
+            <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9٠-٩ ]{6,8}" maxlength="8" required dir="ltr"></label>
+          <div class="row-wrap"><button class="btn btn-primary btn-sm" type="submit">${ctx.t('alert.email.confirm')}</button>
+            <a class="btn btn-ghost btn-sm" href="${href(ctx, '/dashboard/notifications')}#email">${ctx.t('common.cancel')}</a></div>
+        </form>`
+      : ''}
+    ${e.address
+      ? html`<p class="small">${ctx.t('alert.email.to')} <bdi dir="ltr">${e.address}</bdi>
+            ${e.confirmed ? html`<span class="chip status-completed">${ctx.t('alert.email.confirmed')}</span>` : ''}</p>
+          <form method="post" action="${href(ctx, '/dashboard/notifications/email')}" class="stack-sm">${csrfField(ctx)}
+            <label class="check"><input type="checkbox" name="dailyEmail" value="yes"${attrIf(e.on, 'checked')}> <span>${ctx.t('alert.email.toggle')}</span></label>
+            <div><button class="btn btn-ghost btn-sm" type="submit">${ctx.t('common.save')}</button></div>
+          </form>
+          ${e.available && !e.pending ? changeForm('alert.email.change', false) : ''}`
+      : html`<p class="small muted">${ctx.t('alert.email.noAddress')}</p>
+          ${e.available && !e.pending ? changeForm('alert.email.add', true) : ''}`}
+  </section>`;
 }
